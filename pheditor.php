@@ -12,11 +12,12 @@ define('PASSWORD', 'c7ad44cbad762a5da0a452f9e854fdc1e0e7a52a38015f23f3eab1d80b93
 define('DS', DIRECTORY_SEPARATOR);
 define('MAIN_DIR', realpath(__DIR__));
 define('VERSION', '2.1.3');
-define('LOG_FILE', MAIN_DIR . DS . '.phedlog');
+define('PHEDITOR_INSTANCE_ID', substr(hash('sha256', MAIN_DIR), 0, 16));
+define('LOG_FILE', rtrim(sys_get_temp_dir(), DS) . DS . '.pheditor-log-' . PHEDITOR_INSTANCE_ID . '.dat');
 define('SHOW_PHP_SELF', false);
 define('SHOW_HIDDEN_FILES', false);
 define('ACCESS_IP', '');
-define('HISTORY_PATH', MAIN_DIR . DS . '.phedhistory');
+define('HISTORY_PATH', rtrim(sys_get_temp_dir(), DS) . DS . '.pheditor-history-' . PHEDITOR_INSTANCE_ID);
 define('MAX_HISTORY_FILES', 5);
 define('WORD_WRAP', true);
 define('PERMISSIONS', 'newfile,newdir,editfile,deletefile,deletedir,renamefile,renamedir,changepassword,uploadfile,terminal,movefile'); // empty means all
@@ -737,7 +738,7 @@ function file_to_history($file)
 
         foreach ([HISTORY_PATH, $file_history_dir] as $dir) {
             if (file_exists($dir) === false || is_dir($dir) === false) {
-                mkdir($dir, 0777, true);
+                mkdir($dir, 0700, true);
             }
         }
 
