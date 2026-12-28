@@ -672,6 +672,13 @@ if (isset($_GET['path'])) {
                     exit;
                 }
 
+                $path_error = terminal_confine_path_args($binary, $tokens, $cwd);
+
+                if ($path_error !== null) {
+                    echo json_error(htmlspecialchars($path_error) . "\n");
+                    exit;
+                }
+
                 $env = [
                     'PATH' => getenv('PATH') ?: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                 ];
@@ -1002,6 +1009,52 @@ function terminal_check_flag_allowlist($binary, array $tokens, array $allowed_fl
 
         if (in_array($flag, $allowed_flags, true) === false) {
             return "Flag not allowed for {$binary}: " . $token;
+        }
+    }
+
+    return null;
+}
+
+function terminal_confine_path_args($binary, array $tokens, $cwd)
+{
+    $path_arg_commands = [
+        'ls',
+        'll',
+        'cat',
+        'cp',
+        'mv',
+        'rm',
+        'find',
+        'grep',
+        'chmod',
+        'chown',
+        'touch',
+        'mkdir',
+        'rmdir',
+        'du',
+        'tar',
+        'zip',
+        'unzip',
+    ];
+
+    if (in_array($binary, $path_arg_commands, true) === false) {
+        return null;
+    }
+
+    foreach (array_slice($tokens, 1) as $token) {
+        if ($token === '' || strpos($token, '-') === 0 || preg_match('/^[0-9]+$/', $token) === 1) {
+            continue;
+        }
+
+        $candidate = (strpos($token, DS) === 0) ? $token : rtrim($cwd, DS) . DS . $token;
+        $parent    = realpath(dirname($candidate));
+
+        if ($parent === false) {
+            continue;
+        }
+
+        if (check_path($parent, true) === false) {
+            return "Path outside the allowed directory: " . $token;
         }
     }
 
