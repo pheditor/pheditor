@@ -1023,6 +1023,10 @@ function terminal_confine_path_args($binary, array $tokens, $cwd)
 
 function terminal_is_confined($path, $cwd)
 {
+    if (DS === '\\' && preg_match('/^[A-Za-z]:/', $path) === 1) {
+        return false;
+    }
+
     $root = rtrim(MAIN_DIR, DS);
     $current = $cwd;
 
