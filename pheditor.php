@@ -23,7 +23,7 @@ define('WORD_WRAP', true);
 define('PERMISSIONS', 'newfile,newdir,editfile,deletefile,deletedir,renamefile,renamedir,changepassword,uploadfile,terminal,movefile'); // empty means all
 define('PATTERN_FILES', '/^[A-Za-z0-9-_.\/]*\.(txt|php|htm|html|js|css|tpl|md|xml|json)$/i'); // empty means no pattern
 define('PATTERN_DIRECTORIES', '/^((?!backup).)*$/i'); // empty means no pattern
-define('TERMINAL_COMMANDS', 'ls,ll,cp,rm,mv,whoami,pidof,pwd,whereis,kill,date,cd,mkdir,chmod,chown,rmdir,touch,cat,git,find,grep,echo,tar,zip,unzip,whatis,df,help,locate,pkill,du,updatedb,exit');
+define('TERMINAL_COMMANDS', 'ls,ll,cp,rm,mv,whoami,pidof,pwd,whereis,kill,date,cd,mkdir,chmod,chown,rmdir,touch,cat,find,grep,echo,tar,zip,unzip,whatis,df,help,locate,pkill,du,updatedb,exit');
 define('EDITOR_THEME', ''); // e.g. monokai
 define('DEFAULT_DIR_PERMISSION', 0755);
 define('DEFAULT_FILE_PERMISSION', 0644);
@@ -828,40 +828,6 @@ function terminal_tokenize($command)
 
 function terminal_extra_checks($binary, array $tokens)
 {
-    if ($binary === 'git') {
-        $safe_git_subcommands = ['status', 'log', 'diff', 'show', 'branch', 'pull', 'fetch', 'remote', 'tag'];
-
-        if (isset($tokens[1]) === false || in_array($tokens[1], $safe_git_subcommands, true) === false) {
-            return "git subcommand not allowed. Allowed subcommands: " . implode(', ', $safe_git_subcommands);
-        }
-
-        foreach (array_slice($tokens, 2) as $t) {
-            if (strpos($t, '-') === 0) {
-                return "git flag not allowed: " . $t;
-            }
-        }
-
-        foreach ($tokens as $t) {
-            if (stripos($t, 'ext::') !== false || stripos($t, 'fd::') !== false) {
-                return "Custom git transport (ext::/fd::) is not allowed";
-            }
-        }
-
-        if ($tokens[1] === 'remote' && count($tokens) > 2) {
-            return "git remote does not accept arguments";
-        }
-
-        if (in_array($tokens[1], ['branch', 'tag'], true) && count($tokens) > 2) {
-            return "git {$tokens[1]} does not accept arguments (read-only listing only)";
-        }
-
-        if (in_array($tokens[1], ['pull', 'fetch'], true) && count($tokens) > 2) {
-            return "git {$tokens[1]} does not accept arguments";
-        }
-
-        return null;
-    }
-
     if ($binary === 'find') {
         $allowed_find_flags = [
             '-name',
