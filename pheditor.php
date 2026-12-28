@@ -23,7 +23,7 @@ define('WORD_WRAP', true);
 define('PERMISSIONS', 'newfile,newdir,editfile,deletefile,deletedir,renamefile,renamedir,changepassword,uploadfile,terminal,movefile'); // empty means all
 define('PATTERN_FILES', '/^[A-Za-z0-9-_.\/]*\.(txt|php|htm|html|js|css|tpl|md|xml|json)$/i'); // empty means no pattern
 define('PATTERN_DIRECTORIES', '/^((?!backup).)*$/i'); // empty means no pattern
-define('TERMINAL_COMMANDS', 'ls,ll,cp,rm,mv,whoami,pidof,pwd,whereis,kill,date,cd,mkdir,chmod,chown,rmdir,touch,cat,find,grep,echo,tar,zip,unzip,whatis,df,help,locate,pkill,du,updatedb,exit');
+define('TERMINAL_COMMANDS', 'ls,ll,cp,rm,mv,whoami,pidof,pwd,whereis,date,cd,mkdir,chmod,chown,rmdir,touch,cat,find,grep,echo,tar,zip,unzip,whatis,df,help,du,exit');
 define('EDITOR_THEME', ''); // e.g. monokai
 define('DEFAULT_DIR_PERMISSION', 0755);
 define('DEFAULT_FILE_PERMISSION', 0644);
@@ -652,7 +652,7 @@ if (isset($_GET['path'])) {
                     exit;
                 }
 
-                $cwd = (empty($dir) === false && is_dir($dir)) ? $dir : getcwd();
+                $cwd = (empty($dir) === false && is_dir($dir)) ? realpath($dir) : MAIN_DIR;
 
                 if ($binary === 'cd') {
                     $target = isset($tokens[1]) ? $tokens[1] : (getenv('HOME') ?: DS);
@@ -984,48 +984,76 @@ function terminal_check_flag_allowlist($binary, array $tokens, array $allowed_fl
 
 function terminal_confine_path_args($binary, array $tokens, $cwd)
 {
-    $path_arg_commands = [
-        'ls',
-        'll',
-        'cat',
-        'cp',
-        'mv',
-        'rm',
-        'find',
-        'grep',
-        'chmod',
-        'chown',
-        'touch',
-        'mkdir',
-        'rmdir',
-        'du',
-        'tar',
-        'zip',
-        'unzip',
-    ];
-
-    if (in_array($binary, $path_arg_commands, true) === false) {
+    if ($binary === 'echo') {
         return null;
     }
 
+    if ($binary === 'tar' && (isset($tokens[1]) === false || strpos($tokens[1], '-') !== 0)) {
+        return "tar options must start with a dash";
+    }
+
     foreach (array_slice($tokens, 1) as $token) {
-        if ($token === '' || strpos($token, '-') === 0 || preg_match('/^[0-9]+$/', $token) === 1) {
+        if (strpos($token, '-') === 0) {
+            if (preg_match('/^(-[A-Za-z0-9]*|--[a-z0-9-]*)$/D', $token) !== 1) {
+                return "Option not allowed: " . $token;
+            }
+
+            if ($binary === 'tar' && ($token === '-C' || $token === '--directory')) {
+                return "Option not allowed: " . $token;
+            }
+
+            if ($binary === 'cp' && preg_match('/^(-[A-Za-z0-9]*s|--sy)/', $token) === 1) {
+                return "Creating symbolic links is not allowed";
+            }
+
             continue;
         }
 
-        $candidate = (strpos($token, DS) === 0) ? $token : rtrim($cwd, DS) . DS . $token;
-        $parent    = realpath(dirname($candidate));
-
-        if ($parent === false) {
-            continue;
+        if ($binary === 'tar' && strpos($token, ':') !== false) {
+            return "Remote archives are not allowed";
         }
 
-        if (check_path($parent, true) === false) {
+        if (terminal_is_confined($token, $cwd) === false) {
             return "Path outside the allowed directory: " . $token;
         }
     }
 
     return null;
+}
+
+function terminal_is_confined($path, $cwd)
+{
+    $root = rtrim(MAIN_DIR, DS);
+    $current = $cwd;
+
+    if (strpos($path, '/') === 0) {
+        if ($path !== $root && strpos($path, $root . '/') !== 0) {
+            return false;
+        }
+
+        $current = $root;
+        $path = substr($path, strlen($root));
+    }
+
+    foreach (explode('/', $path) as $part) {
+        if ($part === '' || $part === '.') {
+            continue;
+        }
+
+        $next = $part === '..' ? dirname($current) : $current . DS . $part;
+
+        if (is_link($next) || file_exists($next)) {
+            $next = realpath($next);
+        }
+
+        if ($next === false || ($next !== $root && strpos($next, $root . DS) !== 0)) {
+            return false;
+        }
+
+        $current = $next;
+    }
+
+    return true;
 }
 
 $_SESSION['pheditor_token'] = bin2hex(random_bytes(32));
