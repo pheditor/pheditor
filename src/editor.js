@@ -1,0 +1,202 @@
+import { indentWithTab } from '@codemirror/commands';
+import { indentUnit } from '@codemirror/language';
+import { Compartment, EditorState, Text } from '@codemirror/state';
+import { oneDark } from '@codemirror/theme-one-dark';
+import { EditorView, keymap } from '@codemirror/view';
+import { basicSetup } from 'codemirror';
+import { startFiles } from './files.js';
+import { languageFor } from './languages.js';
+
+const { nonce } = document.currentScript;
+const theme = new Compartment();
+const themeKey = 'pheditor.theme';
+const themeIcons = { auto: '◐', light: '☀', dark: '☾' };
+const darkScheme = matchMedia('(prefers-color-scheme: dark)');
+const mobile = matchMedia('(max-width: 720px)');
+const element = (id) => document.getElementById(id);
+let themeMode = storedTheme();
+
+const view = element('editor') && new EditorView({
+    parent: element('editor'),
+    state: createState(),
+});
+
+/**
+ * @returns {boolean} Whether the dark theme is in effect.
+ */
+function isDark() {
+    return themeMode === 'auto' ? darkScheme.matches : themeMode === 'dark';
+
+}
+
+/**
+ * Builds the editor state of a document; without a path the editor is read-only.
+ *
+ * @param {string} doc
+ * @param {string} path
+ */
+function createState(doc = '', path = '') {
+    return EditorState.create({
+        doc,
+        extensions: [
+            basicSetup,
+            keymap.of([indentWithTab]),
+            indentUnit.of('\t'),
+            EditorState.tabSize.of(4),
+            EditorState.readOnly.of(path === ''),
+            EditorView.lineWrapping,
+            languageFor(path).extension(),
+            theme.of(isDark() ? oneDark : []),
+            EditorView.cspNonce.of(nonce),
+            EditorView.updateListener.of((update) => {
+                if (update.docChanged) {
+                    document.dispatchEvent(new Event('pheditor:change'));
+                }
+
+                if (update.docChanged || update.selectionSet) {
+                    showCursor(update.state);
+                }
+            }),
+        ],
+    });
+
+}
+/**
+ * Builds the extensions of a read-only editor, used to compare revisions.
+ *
+ * @param {string} path
+ * @returns {Array}
+ */
+
+function viewerExtensions(path) {
+    return [
+        basicSetup,
+        EditorState.readOnly.of(true),
+        EditorState.tabSize.of(4),
+        EditorView.lineWrapping,
+        languageFor(path).extension(),
+        isDark() ? oneDark : [],
+        EditorView.cspNonce.of(nonce),
+    ];
+}
+
+/**
+ * Shows the line and column of the cursor in the status bar.
+ *
+ * @param {EditorState} state
+ */
+function showCursor(state) {
+    const { head } = state.selection.main;
+    const line = state.doc.lineAt(head);
+
+
+    element('cursor').textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
+}
+
+/**
+ * @returns {string} The theme mode chosen by the user: auto, light or dark.
+ */
+function storedTheme() {
+    try {
+        const mode = localStorage.getItem(themeKey);
+
+        return mode === 'light' || mode === 'dark' ? mode : 'auto';
+    } catch {
+        return 'auto';
+    }
+}
+
+/**
+ * Applies the current theme mode to the page and the editor.
+ */
+function applyTheme() {
+    document.documentElement.dataset.theme = themeMode;
+    element('theme-toggle').textContent = themeIcons[themeMode];
+    element('theme-toggle').title = `Theme: ${themeMode}`;
+    element('theme-toggle').setAttribute('aria-label', `Theme: ${themeMode}`);
+    view?.dispatch({ effects: theme.reconfigure(isDark() ? oneDark : []) });
+}
+
+/**
+ * Shows or hides the sidebar.
+ *
+
+ * @param {boolean} open
+ */
+function setSidebar(open) {
+    element('sidebar').hidden = !open;
+    element('sidebar-toggle').setAttribute('aria-expanded', String(open));
+}
+
+/**
+ * Opens or closes the terminal panel.
+ */
+function toggleTerminal() {
+    const panel = element('terminal');
+
+    panel.hidden = !panel.hidden;
+    element('terminal-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+}
+
+/**
+ * Wires up the controls that only exist on the editor page.
+ */
+function startEditor() {
+    element('sidebar-toggle').addEventListener('click', () => setSidebar(element('sidebar').hidden));
+    element('terminal-toggle').addEventListener('click', toggleTerminal);
+    element('logout').addEventListener('click', () => element('logout-dialog').showModal());
+    mobile.addEventListener('change', () => setSidebar(!mobile.matches));
+
+    element('editor').addEventListener('pointerdown', () => {
+        if (mobile.matches) {
+            setSidebar(false);
+        }
+    });
+
+
+    document.addEventListener('keydown', (event) => {
+        if (event.defaultPrevented || element('logout-dialog').open) {
+            return;
+        }
+
+        if (event.ctrlKey && event.altKey && event.code === 'KeyL') {
+            event.preventDefault();
+            toggleTerminal();
+        } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyB') {
+            event.preventDefault();
+            setSidebar(element('sidebar').hidden);
+        }
+    });
+
+    setSidebar(!mobile.matches);
+    startFiles({ view, createState, extensions: viewerExtensions, onOpen: () => mobile.matches && setSidebar(false) });
+    showCursor(view.state);
+    view.focus();
+}
+
+element('theme-toggle').addEventListener('click', () => {
+    const modes = Object.keys(themeIcons);
+
+    themeMode = modes[(modes.indexOf(themeMode) + 1) % modes.length];
+    applyTheme();
+
+    try {
+        localStorage.setItem(themeKey, themeMode);
+    } catch {}
+});
+
+darkScheme.addEventListener('change', applyTheme);
+
+
+addEventListener('storage', (event) => {
+    if (event.key === themeKey) {
+        themeMode = storedTheme();
+        applyTheme();
+    }
+});
+
+applyTheme();
+
+if (view) {
+    startEditor();
+}

@@ -2,3 +2,4 @@
 .phedlog
 .phedhistory
 node_modules/
+/dist/

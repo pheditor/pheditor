@@ -1,0 +1,193 @@
+const element = (id) => document.getElementById(id);
+
+/**
+ * Connects the upload dialog and file dropping.
+ *
+ * @param {{token: string, notify: Function, targetFolder: () => string, onUploaded: (path: string) => void}} options
+ * @returns {() => void} Opens the dialog for the selected folder.
+ */
+export function setupUpload({ token, notify, targetFolder, onUploaded }) {
+    const dialog = element('upload-dialog');
+    const input = element('upload-input');
+    const maxBytes = Number(dialog.dataset.maxBytes);
+    const extensions = dialog.dataset.extensions.split(',');
+    let items = [];
+    let path = '';
+    let running = false;
+    let xhr = null;
+
+    const setStatus = (item, text, failed = false) => {
+        item.status.textContent = text;
+        item.row.classList.toggle('failed', failed);
+    };
+
+    const update = () => {
+        const valid = items.filter((item) => !item.invalid);
+        const total = valid.reduce((sum, item) => sum + Math.max(item.file.size, 1), 0);
+        const sent = valid.reduce((sum, item) => sum + Math.max(item.file.size, 1) * item.bar.value, 0);
+        const done = valid.filter((item) => item.done).length;
+
+        element('upload-total').value = total ? sent / total : 0;
+        element('upload-summary').textContent = items.length ? `${done} of ${valid.length} uploaded` : '';
+
+        element('upload-start').disabled = running || done === valid.length;
+        dialog.querySelector('[data-close]').textContent = running ? 'Cancel' : 'Close';
+        input.disabled = running;
+    };
+
+    const add = (files) => {
+        for (const file of running ? [] : files) {
+            if (items.some((item) => item.file.name === file.name)) {
+                continue;
+            }
+
+            const row = document.createElement('li');
+            const name = document.createElement('span');
+            const status = document.createElement('small');
+            const bar = document.createElement('progress');
+            const allowed = extensions.includes(file.name.split('.').pop().toLowerCase());
+            const invalid = !allowed || file.size > maxBytes;
+            const item = { file, row, status, bar, invalid, done: false };
+
+            name.textContent = file.name;
+            bar.value = 0;
+            row.append(name, status, bar);
+            element('upload-list').append(row);
+            items.push(item);
+
+            const size = `${Math.ceil(file.size / 1024)} KB`;
+
+            setStatus(item, invalid ? (allowed ? 'Too large' : 'Type not allowed') : size, invalid);
+        }
+
+        update();
+    };
+
+
+    const readBase64 = (blob) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onload = () => resolve(reader.result.split(',')[1] ?? '');
+        reader.onerror = () => reject(new Error('Unable to read the file.'));
+        reader.readAsDataURL(blob);
+    });
+
+    const send = (item, content) => new Promise((resolve, reject) => {
+        xhr = new XMLHttpRequest();
+        xhr.open('POST', location.pathname);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('X-CSRF-Token', token);
+        xhr.responseType = 'json';
+
+        xhr.upload.onprogress = ({ loaded, total, lengthComputable }) => {
+            if (lengthComputable) {
+                item.bar.value = loaded / total;
+                setStatus(item, loaded < total ? `${Math.round((loaded / total) * 100)}%` : 'Saving…');
+                update();
+            }
+        };
+        xhr.onload = () => {
+            if (xhr.status === 200 && xhr.response && !xhr.response.error) {
+                resolve();
+            } else {
+                reject(new Error(xhr.response?.error ?? 'Unexpected server response.'));
+            }
+        };
+        xhr.onerror = () => reject(new Error('Network error.'));
+        xhr.onabort = () => reject(new Error('Cancelled.'));
+
+        xhr.send(JSON.stringify({ action: 'upload', path, name: item.file.name, content }));
+    });
+
+    const start = async () => {
+        const batch = items;
+        const target = path;
+        const cancelled = () => batch !== items || !dialog.open;
+        let uploaded = 0;
+
+        running = true;
+        update();
+
+        for (const item of batch.filter((entry) => !entry.invalid && !entry.done)) {
+            try {
+                const content = await readBase64(item.file);
+
+                if (cancelled()) {
+                    break;
+                }
+
+                await send(item, content);
+                item.done = true;
+                item.bar.value = 1;
+                uploaded += 1;
+                setStatus(item, 'Uploaded');
+            } catch (error) {
+                item.bar.value = 0;
+                setStatus(item, error.message, true);
+            }
+
+            if (cancelled()) {
+                break;
+
+            }
+
+            update();
+        }
+
+        if (batch === items) {
+            running = false;
+            update();
+        }
+
+        if (uploaded) {
+            onUploaded(target);
+            notify(`${uploaded} file(s) uploaded.`);
+        }
+    };
+
+    const open = (files = []) => {
+        items = [];
+        running = false;
+        path = targetFolder();
+        element('upload-list').replaceChildren();
+        element('upload-target').textContent = `/${path}`;
+        dialog.showModal();
+        add(files);
+    };
+
+    input.addEventListener('change', () => {
+        add(input.files);
+        input.value = '';
+    });
+    element('upload-start').addEventListener('click', start);
+    dialog.addEventListener('close', () => xhr?.abort());
+
+
+    for (const type of ['dragover', 'drop']) {
+        addEventListener(type, (event) => {
+            if (!event.dataTransfer.types.includes('Files')) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const allowed = !document.querySelector('[data-action="upload"]').hidden;
+            const blocked = !allowed || document.querySelector('dialog[open]:not(#upload-dialog)');
+
+            event.dataTransfer.dropEffect = blocked ? 'none' : 'copy';
+
+            if (type !== 'drop' || blocked) {
+                return;
+            }
+
+            if (dialog.open) {
+                add(event.dataTransfer.files);
+            } else {
+                open([...event.dataTransfer.files]);
+            }
+        }, { capture: true });
+    }
+
+    return () => open();
+}

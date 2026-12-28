@@ -1,0 +1,590 @@
+<?php
+
+declare(strict_types=1);
+
+const PHEDITOR_VERSION = '3.0.0-dev';
+
+const PHEDITOR_CSS = <<<'PHEDITOR_ASSET'
+__PHEDITOR_CSS__
+PHEDITOR_ASSET;
+
+const PHEDITOR_JS = <<<'PHEDITOR_ASSET'
+__PHEDITOR_JS__
+
+PHEDITOR_ASSET;
+
+const PHEDITOR_CONFIG_GUARD = '<?php exit; ?>';
+const PHEDITOR_CONFIG_HEADER = '# Pheditor settings';
+const PHEDITOR_SESSION_IDLE = 7200;
+const PHEDITOR_MAX_ATTEMPTS = 5;
+const PHEDITOR_LOCK_SECONDS = 900;
+
+/**
+ * Reads the env-style config file, letting real environment variables override it.
+ *
+ * @return array<string, string>
+ */
+function readConfig(string $file): array
+{
+    $config = [];
+    $lines = is_file($file) ? (file($file, FILE_IGNORE_NEW_LINES) ?: []) : [];
+
+    foreach ($lines as $line) {
+        if (preg_match('/^(PHEDITOR_[A-Z_]+)=(.*)$/', trim($line), $match) === 1) {
+            $config[$match[1]] = trim($match[2]);
+        }
+    }
+
+    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS'] as $key) {
+        $value = getenv($key);
+
+        if ($value !== false) {
+            $config[$key] = $value;
+        }
+    }
+
+    return $config;
+}
+/**
+ * Documents every setting of the config file with its default value.
+ *
+ * @return list<string>
+ */
+function configTemplate(): array
+{
+    return [
+        PHEDITOR_CONFIG_HEADER,
+        '# Remove the leading "#" of a setting to change it. Environment variables override this file.',
+        '',
+        '# Folder whose files can be edited (full path).',
+        '# PHEDITOR_ROOT=' . __DIR__,
+        '',
+        '# Folder where file revisions are stored (full path).',
+        '# PHEDITOR_DATA_DIR=' . __DIR__ . '/pheditor-data',
+        '',
+        '# Number of revisions kept for each file.',
+        '# PHEDITOR_MAX_REVISIONS=10',
+        '',
+        '# Comma separated IP addresses allowed to open Pheditor. Empty means everyone.',
+        '# PHEDITOR_ALLOWED_IPS=',
+        '',
+        '# Comma separated permissions. Empty means all of them (terminal and movefile are not available yet).',
+        '# PHEDITOR_PERMISSIONS=' . implode(',', PHEDITOR_PERMISSIONS),
+        '',
+
+        '# The location of this file can only be changed with the PHEDITOR_CONFIG environment variable.',
+        '# Paths to hide from the editor are listed in .pheditorignore inside the root folder.',
+        '',
+    ];
+}
+
+/**
+ * Updates keys of the config file, keeping the guard line first. A null value removes its key.
+ *
+ * @param array<string, ?string> $changes
+ */
+function writeConfig(string $file, array $changes): bool
+{
+    if (!is_writable(is_file($file) ? $file : dirname($file))) {
+        return false;
+    }
+
+    $lines = is_file($file) ? (file($file, FILE_IGNORE_NEW_LINES) ?: []) : [];
+    $lines = array_filter($lines, fn (string $line): bool => $line !== PHEDITOR_CONFIG_GUARD
+        && !array_key_exists(explode('=', trim($line), 2)[0], $changes));
+    if (!in_array(PHEDITOR_CONFIG_HEADER, $lines, true)) {
+        $lines = [...configTemplate(), ...$lines];
+    }
+
+    foreach ($changes as $key => $value) {
+        if ($value !== null) {
+            $lines[] = "{$key}={$value}";
+        }
+    }
+
+    if (file_put_contents($file, implode("\n", [PHEDITOR_CONFIG_GUARD, ...$lines]) . "\n", LOCK_EX) === false) {
+        return false;
+    }
+
+    chmod($file, 0640);
+
+    return true;
+}
+
+
+/**
+ * Asks for a new password on the command line and stores its hash.
+ *
+ * @return int Exit code.
+ */
+function setPassword(string $file): int
+{
+    $hidden = stream_isatty(STDIN) && function_exists('system') && DIRECTORY_SEPARATOR === '/';
+
+    fwrite(STDOUT, 'New password: ');
+
+    if ($hidden) {
+        system('stty -echo');
+    }
+
+    $password = rtrim((string) fgets(STDIN), "\r\n");
+
+    if ($hidden) {
+        system('stty echo');
+        fwrite(STDOUT, PHP_EOL);
+    }
+
+    if (strlen($password) < 8) {
+        fwrite(STDERR, 'The password must be at least 8 characters.' . PHP_EOL);
+
+        return 1;
+    }
+
+    $changes = [
+        'PHEDITOR_PASSWORD_HASH' => password_hash($password, PASSWORD_DEFAULT),
+        'PHEDITOR_SETUP_CODE' => null,
+    ];
+
+
+    if (!writeConfig($file, $changes)) {
+        fwrite(STDERR, "Unable to write {$file}" . PHP_EOL);
+
+        return 1;
+    }
+
+    fwrite(STDOUT, "Password saved to {$file}" . PHP_EOL);
+
+    return 0;
+}
+
+/**
+ * Counts a login attempt and tells whether it is still within the limit.
+ */
+function allowLoginAttempt(string $file): bool
+{
+    $handle = fopen($file, 'c+');
+
+    if ($handle === false) {
+        return false;
+    }
+
+    flock($handle, LOCK_EX);
+    clearstatcache(true, $file);
+
+    $recent = time() - filemtime($file) < PHEDITOR_LOCK_SECONDS;
+    $attempts = $recent ? (int) stream_get_contents($handle) : 0;
+    $allowed = $attempts < PHEDITOR_MAX_ATTEMPTS;
+
+    if ($allowed) {
+
+        ftruncate($handle, 0);
+        rewind($handle);
+        fwrite($handle, (string) ($attempts + 1));
+    }
+
+    flock($handle, LOCK_UN);
+    fclose($handle);
+
+    return $allowed;
+}
+
+/**
+ * Redirects to the editor itself after a successful POST.
+ */
+function redirectToSelf(): never
+{
+    header('Location: ' . $_SERVER['SCRIPT_NAME'], true, 303);
+    exit;
+}
+
+/**
+ * Starts a fresh authenticated session bound to the current password.
+ */
+function logIn(string $passwordHash): never
+{
+    session_regenerate_id(true);
+    $_SESSION = ['auth' => hash('sha256', $passwordHash), 'seen' => time(), 'token' => bin2hex(random_bytes(32))];
+    redirectToSelf();
+}
+
+/**
+ * Replaces the password after verifying the current one, keeping this session signed in.
+ *
+ * @return array<string, mixed>
+ */
+function changePassword(string $configFile, string $passwordHash, string $attemptsFile, array $input): array
+{
+    $current = $input['current'] ?? null;
+    $password = $input['password'] ?? null;
+
+    if (getenv('PHEDITOR_PASSWORD_HASH') !== false) {
+
+        return ['error' => 'The password is set by an environment variable.'];
+    }
+
+    if (!allowLoginAttempt($attemptsFile)) {
+        return ['error' => 'Too many attempts. Try again in 15 minutes.'];
+    }
+
+    if (!is_string($current) || !password_verify($current, $passwordHash)) {
+        return ['error' => 'The current password is not correct.'];
+    }
+
+    unlink($attemptsFile);
+
+    if (!is_string($password) || strlen($password) < 8) {
+        return ['error' => 'The password must be at least 8 characters.'];
+    }
+
+    $newHash = password_hash($password, PASSWORD_DEFAULT);
+
+    if (!writeConfig($configFile, ['PHEDITOR_PASSWORD_HASH' => $newHash])) {
+        return ['error' => 'Unable to write the config file.'];
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['auth'] = hash('sha256', $newHash);
+
+    return ['changed' => true];
+}
+/* __PHEDITOR_FILES__ */
+$configFile = getenv('PHEDITOR_CONFIG') ?: __DIR__ . '/pheditor.env.php';
+
+if (PHP_SAPI === 'cli') {
+    if (($argv[1] ?? '') === 'password') {
+        exit(setPassword($configFile));
+    }
+
+    fwrite(STDERR, 'Usage: php pheditor.php password' . PHP_EOL);
+    exit(1);
+}
+
+$nonce = base64_encode(random_bytes(16));
+
+
+header('Content-Type: text/html; charset=utf-8');
+header("Content-Security-Policy: default-src 'none'; connect-src 'self'; script-src 'nonce-{$nonce}'; style-src 'nonce-{$nonce}'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store');
+
+$config = readConfig($configFile);
+$permissions = array_filter(array_map('trim', explode(',', $config['PHEDITOR_PERMISSIONS'] ?? ''))) ?: PHEDITOR_PERMISSIONS;
+$ip = $_SERVER['REMOTE_ADDR'] ?? '';
+$allowedIps = array_filter(array_map('trim', explode(',', $config['PHEDITOR_ALLOWED_IPS'] ?? '')));
+
+if ($allowedIps !== [] && !in_array($ip, $allowedIps, true)) {
+    http_response_code(403);
+    exit('Your IP address is not allowed to access this page.');
+}
+
+ini_set('session.use_strict_mode', '1');
+session_name('pheditor_' . substr(hash('sha256', __FILE__), 0, 8));
+session_set_cookie_params([
+    'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/',
+    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'httponly' => true,
+    'samesite' => 'Strict',
+]);
+session_start();
+
+$passwordHash = $config['PHEDITOR_PASSWORD_HASH'] ?? '';
+$fingerprint = hash('sha256', $passwordHash);
+$authenticated = $passwordHash !== ''
+    && hash_equals($fingerprint, $_SESSION['auth'] ?? '')
+    && time() - ($_SESSION['seen'] ?? 0) < PHEDITOR_SESSION_IDLE;
+
+
+if ($authenticated) {
+    $_SESSION['seen'] = time();
+}
+
+$_SESSION['token'] ??= bin2hex(random_bytes(32));
+$error = '';
+$setupCode = $config['PHEDITOR_SETUP_CODE'] ?? '';
+
+if ($passwordHash === '' && $setupCode === '') {
+    $setupCode = bin2hex(random_bytes(8));
+
+    if (!writeConfig($configFile, ['PHEDITOR_SETUP_CODE' => $setupCode])) {
+        $setupCode = '';
+    }
+
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) {
+    header('Content-Type: application/json');
+
+    if (!$authenticated || !hash_equals($_SESSION['token'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+        http_response_code(401);
+        exit(json_encode(['error' => 'Your session has expired. Reload the page.']));
+    }
+
+    $input = json_decode((string) file_get_contents('php://input'), true);
+
+    if (is_array($input) && ($input['action'] ?? '') === 'password') {
+        $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
+
+        exit(json_encode(in_array('changepassword', $permissions, true)
+            ? changePassword($configFile, $passwordHash, $attemptsFile, $input)
+            : ['error' => 'Permission denied.']));
+    }
+    session_write_close();
+
+    try {
+
+        $root = realpath($config['PHEDITOR_ROOT'] ?? __DIR__);
+
+        if ($root === false || !is_array($input)) {
+            throw new RuntimeException('Invalid request or root folder.');
+        }
+
+        exit(json_encode(handleFileRequest([
+            'root' => $root,
+            'data' => $config['PHEDITOR_DATA_DIR'] ?? __DIR__ . '/pheditor-data',
+            'revisions' => max(1, (int) ($config['PHEDITOR_MAX_REVISIONS'] ?? 10)),
+            'protected' => [__FILE__, realpath($configFile)],
+            'permissions' => $permissions,
+            'ignore' => readIgnoreRules($root),
+        ], $input), JSON_THROW_ON_ERROR));
+    } catch (RuntimeException | JsonException $exception) {
+        http_response_code(400);
+        exit(json_encode(['error' => $exception->getMessage()]));
+    }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+    $token = $_POST['token'] ?? '';
+    $password = $_POST['password'] ?? '';
+    $password = is_string($password) ? $password : '';
+    $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
+
+    if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
+        $error = 'The page expired. Please try again.';
+    } elseif ($action === 'logout') {
+        $_SESSION = [];
+        session_destroy();
+        redirectToSelf();
+    } elseif (!in_array($action, ['login', 'setup'], true)) {
+        $error = 'Unknown action.';
+    } elseif (!allowLoginAttempt($attemptsFile)) {
+        $error = 'Too many attempts. Try again in 15 minutes.';
+    } elseif ($action === 'login' && $passwordHash !== '') {
+        if (password_verify($password, $passwordHash)) {
+            unlink($attemptsFile);
+            logIn($passwordHash);
+        }
+
+        $error = 'The password is not correct.';
+    } elseif ($action === 'setup' && $passwordHash === '' && $setupCode !== '') {
+        $code = $_POST['code'] ?? '';
+
+        if (!is_string($code) || !hash_equals($setupCode, trim($code))) {
+
+            $error = 'The setup code is not correct.';
+        } elseif (strlen($password) < 8) {
+            $error = 'The password must be at least 8 characters.';
+        } elseif ($password !== ($_POST['confirmation'] ?? '')) {
+            $error = 'The passwords do not match.';
+        } else {
+            $newHash = password_hash($password, PASSWORD_DEFAULT);
+
+            if (writeConfig($configFile, ['PHEDITOR_PASSWORD_HASH' => $newHash, 'PHEDITOR_SETUP_CODE' => null])) {
+                unlink($attemptsFile);
+                logIn($newHash);
+            }
+
+            $error = 'Unable to write the config file.';
+        }
+    }
+    $_SESSION['error'] = $error;
+    redirectToSelf();
+}
+$error = $_SESSION['error'] ?? '';
+unset($_SESSION['error']);
+?>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Pheditor</title>
+    <style nonce="<?= $nonce ?>"><?= PHEDITOR_CSS ?></style>
+</head>
+<body>
+<?php if ($authenticated) : ?>
+    <?php $hidden = fn (string ...$any): string => array_intersect($any, $permissions) === [] ? 'hidden' : ''; ?>
+    <header class="topbar">
+        <button type="button" class="ghost" id="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-controls="sidebar">☰</button>
+        <h1 title="Pheditor <?= PHEDITOR_VERSION ?>">Pheditor</h1>
+        <button type="button" class="ghost" popovertarget="file-menu">File ▾</button>
+        <div class="actions">
+            <button type="button" class="ghost" popovertarget="help" title="Keyboard shortcuts">?</button>
+            <button type="button" class="ghost" id="theme-toggle">◐</button>
+            <button type="button" class="ghost" id="password" <?= $hidden('changepassword') ?>>Password</button>
+            <button type="button" class="ghost danger" id="logout">Logout</button>
+        </div>
+    </header>
+
+    <div id="file-menu" popover>
+        <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>New File <kbd>N</kbd></button>
+        <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>>New Directory</button>
+        <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>>Upload File <kbd>U</kbd></button>
+        <hr>
+        <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled>Save <kbd>S</kbd></button>
+        <button type="button" data-action="delete" data-key="KeyD" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>>Delete <kbd>D</kbd></button>
+        <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>>Rename <kbd>R</kbd></button>
+        <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled>Re-open <kbd>O</kbd></button>
+        <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled>History <kbd>H</kbd></button>
+
+        <hr>
+        <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled>Close <kbd>C</kbd></button>
+    </div>
+
+    <main class="workspace" data-token="<?= $_SESSION['token'] ?>">
+        <aside class="sidebar" id="sidebar">
+            <input type="search" id="search" placeholder="Filter open folders…" aria-label="Filter files">
+            <nav class="files" aria-label="Files">
+                <button type="button" class="ghost folder" id="root">/</button>
+                <ul id="tree"></ul>
+                <button type="button" class="ghost refresh" id="refresh" title="Refresh">↻</button>
+            </nav>
+        </aside>
+
+        <div class="content">
+            <div class="tabs">
+                <span class="tab" id="tab">untitled.php</span>
+            </div>
+            <div id="editor"></div>
+            <section class="terminal" id="terminal" aria-label="Terminal" hidden>
+                <pre></pre>
+                <input type="text" aria-label="Terminal command" placeholder="Not available yet" disabled>
+            </section>
+            <footer class="statusbar">
+                <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false">&gt;_ Terminal</button>
+                <span id="path">/</span>
+                <span class="end" id="cursor"></span>
+                <span>Tab size: 4</span>
+                <span id="language">Text</span>
+            </footer>
+        </div>
+    </main>
+
+    <div id="help" popover>
+        <h2>Keyboard shortcuts</h2>
+        <dl>
+            <dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>Save</dd>
+            <dt><kbd>Ctrl / ⌘</kbd> <kbd>F</kbd></dt><dd>Find and replace</dd>
+            <dt><kbd>Ctrl / ⌘</kbd> <kbd>G</kbd></dt><dd>Find next</dd>
+            <dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>G</kbd></dt><dd>Find previous</dd>
+            <dt><kbd>Alt / ⌥</kbd> <kbd>G</kbd></dt><dd>Go to line</dd>
+
+            <dt><kbd>Ctrl / ⌘</kbd> <kbd>B</kbd></dt><dd>Toggle sidebar</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>Alt / ⌥</kbd> <kbd>L</kbd></dt><dd>Toggle terminal</dd>
+        </dl>
+        <button type="button" popovertarget="help" popovertargetaction="hide">Close</button>
+    </div>
+    <dialog id="logout-dialog" aria-labelledby="logout-title">
+        <h2 id="logout-title">Log out?</h2>
+        <p>Unsaved changes will be lost.</p>
+        <form method="post" class="dialog-actions">
+            <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
+            <button type="submit" formmethod="dialog" autofocus>Cancel</button>
+            <button type="submit" class="primary" name="action" value="logout">Log out</button>
+        </form>
+    </dialog>
+    <dialog id="discard-dialog" aria-labelledby="discard-title">
+        <h2 id="discard-title">Discard changes?</h2>
+        <p>This file has unsaved changes.</p>
+        <form method="dialog" class="dialog-actions">
+            <button value="keep" autofocus>Keep editing</button>
+            <button value="discard" class="primary">Discard</button>
+        </form>
+    </dialog>
+    <dialog id="password-dialog" aria-labelledby="password-title">
+        <h2 id="password-title">Change password</h2>
+        <form method="dialog">
+            <input type="password" name="current" placeholder="Current password" aria-label="Current password" autocomplete="current-password" required>
+            <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="8" required>
+            <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="8" required>
+            <div class="dialog-actions">
+                <button type="button" data-close>Cancel</button>
+                <button value="change" class="primary">Change</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="ask-dialog" aria-labelledby="ask-title">
+        <h2 id="ask-title"></h2>
+        <form method="dialog">
+            <p id="ask-message"></p>
+            <input type="text" id="ask-input" aria-labelledby="ask-title" autocomplete="off" spellcheck="false" required>
+            <div class="dialog-actions">
+                <button type="button" data-close>Cancel</button>
+                <button value="ok" class="primary" id="ask-accept"></button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', PHEDITOR_EXTENSIONS) ?>">
+        <h2 id="upload-title">Upload files</h2>
+        <p>To <b id="upload-target"></b></p>
+        <label class="dropzone">
+            <input type="file" id="upload-input" multiple>
+            <b>Drop files here or click to browse</b>
+            <small>Up to <?= PHEDITOR_MAX_FILE_BYTES / 1048576 ?> MB each</small>
+        </label>
+        <ul id="upload-list"></ul>
+        <progress id="upload-total" value="0" aria-label="Total progress"></progress>
+        <p id="upload-summary" role="status"></p>
+        <div class="dialog-actions">
+            <button type="button" data-close>Close</button>
+            <button type="button" class="primary" id="upload-start">Upload</button>
+        </div>
+    </dialog>
+    <dialog id="history-dialog" aria-labelledby="history-title">
+        <h2 id="history-title">File history</h2>
+        <b id="history-path"></b>
+        <select id="history-list" aria-label="Revision"></select>
+        <div class="history-labels">
+            <span>Selected revision</span>
+            <span>Current editor</span>
+        </div>
+        <div id="history-diff"></div>
+        <div class="dialog-actions">
+            <span id="history-status" role="status"></span>
+
+            <button type="button" data-close>Close</button>
+            <button type="button" class="primary" id="history-restore" disabled>Restore</button>
+        </div>
+    </dialog>
+    <div class="toast" id="toast" role="status" hidden></div>
+<?php else : ?>
+
+    <main class="login">
+        <form method="post">
+            <h1>Pheditor</h1>
+            <?php if ($error !== '') : ?>
+                <p class="danger" role="alert"><?= htmlspecialchars($error) ?></p>
+            <?php endif; ?>
+            <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
+            <?php if ($passwordHash !== '') : ?>
+                <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required autofocus>
+                <button type="submit" class="primary" name="action" value="login">Log in</button>
+            <?php elseif ($setupCode !== '') : ?>
+                <p>Copy <b>PHEDITOR_SETUP_CODE</b> from <b><?= htmlspecialchars(basename($configFile)) ?></b> on your server.</p>
+                <input type="password" name="code" placeholder="Setup code" aria-label="Setup code" autocomplete="one-time-code" required autofocus>
+                <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="8" required>
+                <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="8" required>
+                <button type="submit" class="primary" name="action" value="setup">Set password</button>
+            <?php else : ?>
+                <p>The config file cannot be written. Make this folder writable for PHP and reload the page.</p>
+            <?php endif; ?>
+        </form>
+        <button type="button" class="ghost" id="theme-toggle">◐</button>
+    </main>
+<?php endif; ?>
+
+    <script nonce="<?= $nonce ?>"><?= PHEDITOR_JS ?></script>
+</body>
+</html>

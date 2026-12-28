@@ -1,0 +1,2 @@
+# Paths hidden from Pheditor, using .gitignore-like patterns.
+node_modules/
