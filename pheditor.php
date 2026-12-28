@@ -11,7 +11,7 @@
 define('PASSWORD', 'c7ad44cbad762a5da0a452f9e854fdc1e0e7a52a38015f23f3eab1d80b931dd472634dfac71cd34ebc35d16ab7fb8a90c81f975113d6c7538dc69dd8de9077ec');
 define('DS', DIRECTORY_SEPARATOR);
 define('MAIN_DIR', realpath(__DIR__));
-define('VERSION', '2.1.3');
+define('VERSION', '2.1.4');
 define('PHEDITOR_INSTANCE_ID', substr(hash('sha256', MAIN_DIR), 0, 16));
 define('LOG_FILE', rtrim(sys_get_temp_dir(), DS) . DS . '.pheditor-log-' . PHEDITOR_INSTANCE_ID . '.dat');
 define('SHOW_PHP_SELF', false);
