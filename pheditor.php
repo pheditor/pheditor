@@ -194,7 +194,7 @@ if (empty(PASSWORD) === false && (isset($_SESSION['pheditor_admin'], $_SESSION['
             } else {
                 $error = 'The entry password is not correct.';
 
-                $log = file_exists(LOG_FILE) ? unserialize(file_get_contents(LOG_FILE)) : array();
+                $log = file_exists(LOG_FILE) ? unserialize(file_get_contents(LOG_FILE), ['allowed_classes' => false]) : array();
 
                 if (isset($log[$_SERVER['REMOTE_ADDR']]) === false) {
                     $log[$_SERVER['REMOTE_ADDR']] = array('num' => 0, 'time' => 0);
