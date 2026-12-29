@@ -1,26 +1,23 @@
-import { languageFor } from './languages.js';
 import { setupUpload } from './upload.js';
 import { setupHistory } from './history.js';
 import { setupTerminal } from './terminal.js';
+import { setupTabs } from './tabs.js';
+import { setupQuickOpen } from './quickopen.js';
 
 const element = (id) => document.getElementById(id);
 
 /**
  * Connects the file tree, menu actions and dialogs to the editor.
  *
- * @param {{view: import('@codemirror/view').EditorView, createState: Function, extensions: Function, onOpen: Function}} options
+ * @param {{view: import('@codemirror/view').EditorView, createState: Function, display: Function, extensions: Function, onOpen: Function}} options
+ * @returns {Object<string, Function>} The commands used by the keyboard shortcuts.
  */
-export function startFiles({ view, createState, extensions, onOpen }) {
+export function startFiles({ view, createState, display, extensions, onOpen }) {
     const { token } = document.querySelector('.workspace').dataset;
-    let file = null;
     let selected = { path: '', folder: true };
     const expanded = new Set();
-    let saved = view.state.doc;
-    let saving = false;
+    let leaving = false;
     let toastTimer;
-
-    const isDirty = () => file !== null && !view.state.doc.eq(saved);
-    const markDirty = () => element('tab').classList.toggle('dirty', isDirty());
 
     const notify = (message, failed = false) => {
         element('toast').textContent = message;
@@ -30,12 +27,12 @@ export function startFiles({ view, createState, extensions, onOpen }) {
         toastTimer = setTimeout(() => (element('toast').hidden = true), 4000);
     };
 
+
     const request = async (action, data) => {
         const response = await fetch(location.pathname, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
             body: JSON.stringify({ action, ...data }),
-
         });
         const result = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
 
@@ -48,10 +45,6 @@ export function startFiles({ view, createState, extensions, onOpen }) {
 
     const confirmDiscard = () => {
         const dialog = element('discard-dialog');
-
-        if (!isDirty()) {
-            return Promise.resolve(true);
-        }
 
         dialog.returnValue = '';
         dialog.showModal();
@@ -66,11 +59,11 @@ export function startFiles({ view, createState, extensions, onOpen }) {
      * @param {{title: string, accept: string, message?: string, value?: string, destructive?: boolean}} options
      * @returns {Promise<string|boolean|null>} The entered text or true when accepted, null when cancelled.
      */
+
     const ask = ({ title, accept, message = '', value = null, destructive = false }) => {
         const dialog = element('ask-dialog');
         const input = element('ask-input');
         const isPrompt = value !== null;
-
 
         element('ask-title').textContent = title;
         element('ask-message').textContent = message;
@@ -99,69 +92,40 @@ export function startFiles({ view, createState, extensions, onOpen }) {
     };
     const parentOf = (path) => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 
-    const select = (entry, button = element('root')) => {
+
+    const select = (entry) => {
+        const button = entry.path === ''
+            ? element('root')
+            : [...element('tree').querySelectorAll('button')].find((item) => item.dataset.path === entry.path);
 
         selected = entry;
         document.querySelector('.files [aria-current]')?.removeAttribute('aria-current');
-        button.setAttribute('aria-current', 'true');
+        button?.setAttribute('aria-current', 'true');
         document.querySelectorAll('[data-action="rename"], [data-action="delete"]').forEach((action) => {
             action.disabled = entry.path === '';
         });
     };
 
-    const show = (path, content = '', hash = '') => {
-        file = path ? { path, hash, eol: content.includes('\r\n') ? '\r\n' : '\n' } : null;
-        view.setState(createState(content, path));
-        saved = view.state.doc;
-        element('tab').textContent = path.split('/').pop() || 'No file';
-        element('path').textContent = `/${path}`;
-        element('language').textContent = languageFor(path).name;
-        element('history').disabled = element('reopen').disabled = element('close').disabled = element('save').disabled = !file;
-        markDirty();
-    };
+    const tabs = setupTabs({
+        view,
+        createState,
+        display,
+        request,
+        notify,
+        confirmDiscard,
+        onChange: (path) => path && select({ path, folder: false }),
+    });
 
-    const load = async (path) => {
-        try {
-            const { content, hash } = await request('open', { path });
-
-            show(path, content, hash);
+    const openFile = async (path) => {
+        if (await tabs.open(path)) {
             onOpen();
             view.focus();
-        } catch (error) {
-            notify(error.message, true);
-        }
-    };
-
-    const save = async () => {
-        if (saving || !isDirty()) {
-            return;
-        }
-
-        const target = file;
-        const { doc } = view.state;
-        saving = true;
-
-        try {
-            const content = doc.sliceString(0, doc.length, target.eol);
-
-            target.hash = (await request('save', { path: target.path, content, hash: target.hash })).hash;
-
-            if (file === target) {
-                saved = doc;
-
-                markDirty();
-            }
-
-            notify('File saved.');
-        } catch (error) {
-            notify(error.message, true);
-        } finally {
-            saving = false;
         }
     };
 
     const filter = () => {
         const query = element('search').value.trim().toLowerCase();
+
 
         [...element('tree').querySelectorAll('li')].reverse().forEach((item) => {
             const matches = item.firstChild.textContent.toLowerCase().includes(query);
@@ -180,6 +144,7 @@ export function startFiles({ view, createState, extensions, onOpen }) {
                 button.type = 'button';
                 button.className = `ghost ${entry.folder ? 'folder' : 'file'}`;
                 button.textContent = entry.name;
+                button.dataset.path = entry.path;
                 item.append(button);
 
                 const expand = () => {
@@ -190,14 +155,12 @@ export function startFiles({ view, createState, extensions, onOpen }) {
                     renderDirectory(children, entry.path);
                 };
 
-                button.addEventListener('click', async () => {
-                    select(entry, button);
+                button.addEventListener('click', () => {
+                    select(entry);
 
 
                     if (!entry.folder) {
-                        if (await confirmDiscard()) {
-                            load(entry.path);
-                        }
+                        openFile(entry.path);
                     } else if (item.lastChild !== button) {
                         item.lastChild.remove();
                         expanded.delete(entry.path);
@@ -207,7 +170,7 @@ export function startFiles({ view, createState, extensions, onOpen }) {
                 });
                 button.addEventListener('contextmenu', (event) => {
                     event.preventDefault();
-                    select(entry, button);
+                    select(entry);
                     element('file-menu').showPopover();
                 });
 
@@ -227,8 +190,8 @@ export function startFiles({ view, createState, extensions, onOpen }) {
         }
     };
 
-
     const refresh = () => renderDirectory(element('tree'), '');
+
 
     const manage = async (action) => {
         const { path, folder } = selected;
@@ -239,7 +202,6 @@ export function startFiles({ view, createState, extensions, onOpen }) {
             const confirmed = await ask({
                 title: folder ? 'Delete folder?' : 'Delete file?',
                 message: path,
-
                 accept: 'Delete',
                 destructive: true,
             });
@@ -261,21 +223,20 @@ export function startFiles({ view, createState, extensions, onOpen }) {
             }
         }
 
-        const affectsOpen = changes && file !== null && (file.path === path || file.path.startsWith(`${path}/`));
+        const affected = changes ? tabs.affected(path) : [];
 
-        if (affectsOpen && !(await confirmDiscard())) {
+
+        if (!(await tabs.discard(affected))) {
             return;
         }
 
         try {
             await request(action, data);
 
-            if (affectsOpen) {
-
-                show('');
-            }
+            const reopen = action === 'rename' && !folder && tabs.current() === path;
 
             if (changes) {
+                tabs.remove(affected);
                 select({ path: '', folder: true });
             } else {
                 expanded.add(data.path);
@@ -283,30 +244,31 @@ export function startFiles({ view, createState, extensions, onOpen }) {
 
             refresh();
 
-            if (action === 'create' && await confirmDiscard()) {
-                load(`${data.path}/${data.name}`.replace(/^\//, ''));
+            if (action === 'create') {
+                openFile(`${data.path}/${data.name}`.replace(/^\//, ''));
+            } else if (reopen) {
+                openFile(`${parentOf(path)}/${data.name}`.replace(/^\//, ''));
             }
         } catch (error) {
             notify(error.message, true);
         }
     };
 
+    const trigger = (action) => {
+        const button = document.querySelector(`[data-action="${action}"]`);
 
-    element('save').addEventListener('click', save);
-    element('refresh').addEventListener('click', () => renderDirectory(element('tree'), ''));
-    element('reopen').addEventListener('click', async () => {
-        if (await confirmDiscard()) {
-            load(file.path);
+
+        if (!button.hidden && !button.disabled) {
+            button.click();
         }
-    });
-    element('close').addEventListener('click', async () => {
-        if (await confirmDiscard()) {
-            show('');
-        }
-    });
+    };
+
+    element('save').addEventListener('click', tabs.save);
+    element('reopen').addEventListener('click', tabs.reload);
+    element('close').addEventListener('click', () => tabs.close());
+    element('refresh').addEventListener('click', refresh);
     document.querySelectorAll('[data-action]').forEach((button) => {
         const { action } = button.dataset;
-
 
         button.addEventListener('click', () => (action === 'upload' ? openUpload() : manage(action)));
     });
@@ -326,9 +288,12 @@ export function startFiles({ view, createState, extensions, onOpen }) {
         },
     });
     const openHistory = setupHistory({ view, request, notify, extensions });
+    const quickOpen = setupQuickOpen({ request, notify, open: openFile });
     setupTerminal({ request });
 
-    element('history').addEventListener('click', () => openHistory(file.path));
+
+    element('goto-file').addEventListener('click', quickOpen);
+    element('history').addEventListener('click', () => openHistory(tabs.current()));
 
     element('search').addEventListener('input', filter);
 
@@ -342,7 +307,6 @@ export function startFiles({ view, createState, extensions, onOpen }) {
 
     element('password-dialog').addEventListener('close', async ({ target }) => {
         if (target.returnValue !== 'change') {
-
             return;
         }
 
@@ -359,6 +323,7 @@ export function startFiles({ view, createState, extensions, onOpen }) {
             notify('Password changed.');
         } catch (error) {
             notify(error.message, true);
+
         }
     });
 
@@ -366,36 +331,32 @@ export function startFiles({ view, createState, extensions, onOpen }) {
         const menu = element('file-menu');
         const button = menu.querySelector(`[data-key="${event.code}"]`);
 
-        if (menu.matches(':popover-open') && !event.ctrlKey && !event.metaKey && button && !button.disabled && !button.hidden) {
+        if (menu.matches(':popover-open') && !event.ctrlKey && !event.metaKey && !event.altKey && button && !button.disabled && !button.hidden) {
             event.preventDefault();
             button.click();
         }
     });
 
-    document.addEventListener('pheditor:change', markDirty);
-    document.addEventListener('keydown', (event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyS') {
-            event.preventDefault();
-            if (!document.querySelector('dialog[open]')) {
-
-                save();
-            }
-
-        }
-    });
-
     element('logout-dialog').addEventListener('submit', (event) => {
-        if (event.submitter.value === 'logout') {
-            saved = view.state.doc;
-        }
+        leaving = event.submitter.value === 'logout';
     });
     addEventListener('beforeunload', (event) => {
-        if (isDirty()) {
+        if (!leaving && tabs.hasUnsaved()) {
             event.preventDefault();
         }
     });
 
-    show('');
     select(selected);
-    renderDirectory(element('tree'), '');
+    refresh();
+
+    return {
+        quickOpen,
+        save: tabs.save,
+        closeTab: () => tabs.close(),
+        selectTab: tabs.select,
+        cycleTab: tabs.cycle,
+        renameSelected: () => trigger('rename'),
+
+        deleteSelected: () => trigger('delete'),
+    };
 }

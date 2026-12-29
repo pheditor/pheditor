@@ -1,11 +1,13 @@
 import { indentWithTab } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
-import { Compartment, EditorState, Text } from '@codemirror/state';
+import { gotoLine, openSearchPanel } from '@codemirror/search';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { startFiles } from './files.js';
 import { languageFor } from './languages.js';
+import { setupShortcuts } from './shortcuts.js';
 
 const { nonce } = document.currentScript;
 const theme = new Compartment();
@@ -15,6 +17,10 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const mobile = matchMedia('(max-width: 720px)');
 const element = (id) => document.getElementById(id);
 let themeMode = storedTheme();
+const editorKeys = Prec.high(keymap.of([
+    { key: 'Mod-g', run: gotoLine, preventDefault: true },
+    { key: 'Ctrl-h', mac: 'Alt-Mod-f', run: openSearchPanel, preventDefault: true },
+]));
 
 const view = element('editor') && new EditorView({
     parent: element('editor'),
@@ -39,6 +45,7 @@ function createState(doc = '', path = '') {
     return EditorState.create({
         doc,
         extensions: [
+            editorKeys,
             basicSetup,
             keymap.of([indentWithTab]),
             indentUnit.of('\t'),
@@ -80,6 +87,18 @@ function viewerExtensions(path) {
     ];
 }
 
+/**
+ * Puts the state of a tab into the editor with the current theme.
+ *
+ * @param {EditorState} state
+ * @param {import('@codemirror/state').StateEffect|null} scroll
+ */
+function display(state, scroll = null) {
+    view.setState(state);
+    view.dispatch({ effects: [theme.reconfigure(isDark() ? oneDark : []), ...(scroll ? [scroll] : [])] });
+    showCursor(view.state);
+
+}
 /**
  * Shows the line and column of the cursor in the status bar.
  *
@@ -164,23 +183,19 @@ function startEditor() {
     });
 
 
-    document.addEventListener('keydown', (event) => {
-        if (event.defaultPrevented || element('logout-dialog').open) {
-            return;
-        }
-
-        if (event.ctrlKey && event.altKey && event.code === 'KeyL') {
-            event.preventDefault();
-            toggleTerminal();
-        } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyB') {
-            event.preventDefault();
-            setSidebar(element('sidebar').hidden);
-        }
-    });
-
     setSidebar(!mobile.matches);
-    startFiles({ view, createState, extensions: viewerExtensions, onOpen: () => mobile.matches && setSidebar(false) });
-    showCursor(view.state);
+
+    const commands = startFiles({ view, createState, display, extensions: viewerExtensions, onOpen: () => mobile.matches && setSidebar(false) });
+
+    setupShortcuts({
+        ...commands,
+        toggleTerminal,
+        toggleSidebar: () => setSidebar(element('sidebar').hidden),
+        focusExplorer: () => {
+            setSidebar(true);
+            (document.querySelector('.files [aria-current]') ?? element('root')).focus();
+        },
+    });
     view.focus();
 }
 

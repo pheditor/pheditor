@@ -207,19 +207,46 @@ h1 {
 
 .tabs {
     display: flex;
-
+    flex-shrink: 0;
+    min-height: 2.35rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
 }
 
 .tab {
-    padding: 0.5rem 1rem;
-    border-top: 2px solid var(--accent);
-    background: var(--panel);
+    display: flex;
+
+    flex-shrink: 0;
+    align-items: center;
+    border-top: 2px solid transparent;
+    border-right: 1px solid var(--border);
+    color: var(--muted);
 }
 
-.tab.dirty::after {
-    content: " ●";
+.tab.active {
+    border-top-color: var(--accent);
+    background: var(--panel);
+    color: var(--text);
+}
+
+.tab button {
+    border: 0;
+    background: transparent;
+}
+
+.tab .close {
+    margin-right: 0.25rem;
+    padding: 0.1rem 0.4rem;
+}
+
+.tab .close::before {
+    content: "×";
+}
+
+.tab.dirty .close:not(:hover)::before {
+    content: "●";
     color: var(--accent);
 }
 
@@ -579,4 +606,53 @@ dialog h2 {
     margin-right: auto;
     align-self: center;
     color: var(--muted);
+}
+#quick-dialog {
+    width: min(36rem, calc(100vw - 2rem));
+    margin-top: 10vh;
+    padding: 0;
+}
+
+#quick-input {
+    width: 100%;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    padding: 0.75rem;
+}
+
+#quick-list {
+    max-height: 50vh;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+#quick-list li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.4rem 0.75rem;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+#quick-list li[aria-selected="true"],
+#quick-list li:hover {
+
+    background: var(--hover);
+}
+
+#quick-list small {
+    color: var(--muted);
+}
+
+#quick-status {
+    margin: 0;
+    padding: 0.4rem 0.75rem;
+    color: var(--muted);
+}
+
+#quick-status:empty {
+    display: none;
 }

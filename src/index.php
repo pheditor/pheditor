@@ -435,6 +435,8 @@ unset($_SESSION['error']);
     </header>
 
     <div id="file-menu" popover>
+        <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide">Go to File <kbd>P</kbd></button>
+        <hr>
         <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>New File <kbd>N</kbd></button>
         <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>>New Directory</button>
         <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>>Upload File <kbd>U</kbd></button>
@@ -460,9 +462,7 @@ unset($_SESSION['error']);
         </aside>
 
         <div class="content">
-            <div class="tabs">
-                <span class="tab" id="tab">untitled.php</span>
-            </div>
+            <div class="tabs" id="tabs" role="tablist" aria-label="Open files"></div>
             <div id="editor"></div>
             <section class="terminal" id="terminal" aria-label="Terminal" hidden>
                 <pre id="terminal-output" role="log"></pre>
@@ -484,17 +484,7 @@ unset($_SESSION['error']);
 
     <div id="help" popover>
         <h2>Keyboard shortcuts</h2>
-        <dl>
-            <dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>Save</dd>
-            <dt><kbd>Ctrl / ⌘</kbd> <kbd>F</kbd></dt><dd>Find and replace</dd>
-            <dt><kbd>Ctrl / ⌘</kbd> <kbd>G</kbd></dt><dd>Find next</dd>
-            <dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>G</kbd></dt><dd>Find previous</dd>
-            <dt><kbd>Alt / ⌥</kbd> <kbd>G</kbd></dt><dd>Go to line</dd>
-
-            <dt><kbd>Ctrl / ⌘</kbd> <kbd>B</kbd></dt><dd>Toggle sidebar</dd>
-            <dt><kbd>Ctrl</kbd> <kbd>Alt / ⌥</kbd> <kbd>L</kbd></dt><dd>Toggle terminal</dd>
-            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Terminal history</dd>
-        </dl>
+        <dl id="shortcut-list"></dl>
         <button type="button" popovertarget="help" popovertargetaction="hide">Close</button>
     </div>
     <dialog id="logout-dialog" aria-labelledby="logout-title">
@@ -568,6 +558,11 @@ unset($_SESSION['error']);
             <button type="button" data-close>Close</button>
             <button type="button" class="primary" id="history-restore" disabled>Restore</button>
         </div>
+    </dialog>
+    <dialog id="quick-dialog" aria-label="Go to file">
+        <input type="text" id="quick-input" role="combobox" aria-label="File name" aria-expanded="true" aria-controls="quick-list" placeholder="Search files by name" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <ul id="quick-list" role="listbox"></ul>
+        <p id="quick-status" role="status"></p>
     </dialog>
     <div class="toast" id="toast" role="status" hidden></div>
 <?php else : ?>

@@ -6,6 +6,8 @@ const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'tpl', 'm
 const PHEDITOR_MAX_FILE_BYTES = 2097152;
 const PHEDITOR_PERMISSIONS = ['newfile', 'newdir', 'editfile', 'deletefile', 'deletedir', 'renamefile', 'renamedir', 'changepassword', 'uploadfile', 'terminal', 'movefile'];
 const PHEDITOR_NAME_PATTERN = '#^(?!\.|pheditor-data$|pheditor\.env\.php$)[^/\\\\\x00-\x1F]+$#iu';
+const PHEDITOR_SEARCH_MAX_FILES = 5000;
+const PHEDITOR_SEARCH_MAX_FOLDERS = 2000;
 
 /**
  * Resolves a relative path inside the root, or null when it is missing or off limits.
@@ -78,6 +80,47 @@ function listDirectory(array $settings, string $relative): array
     return $entries;
 }
 
+/**
+ * Lists the paths of the visible editable files, nearest folders first, without following symbolic links.
+ *
+ * @return array{files: list<string>, truncated: bool}
+ */
+function listFiles(array $settings): array
+{
+    $folders = [''];
+    $files = [];
+
+
+    for ($index = 0; $index < count($folders); $index++) {
+        if ($index >= PHEDITOR_SEARCH_MAX_FOLDERS) {
+            return ['files' => $files, 'truncated' => true];
+        }
+
+        $directory = resolvePath($settings, $folders[$index]);
+
+        if ($directory === null || !is_readable($directory)) {
+            continue;
+        }
+
+        foreach (listDirectory($settings, $folders[$index]) as $entry) {
+            if ($entry['folder']) {
+                if (!is_link($settings['root'] . '/' . $entry['path'])) {
+                    $folders[] = $entry['path'];
+                }
+
+                continue;
+            }
+
+            if (count($files) >= PHEDITOR_SEARCH_MAX_FILES) {
+                return ['files' => $files, 'truncated' => true];
+            }
+
+            $files[] = $entry['path'];
+        }
+    }
+
+    return ['files' => $files, 'truncated' => false];
+}
 /**
  * Reads an editable UTF-8 text file.
  *
@@ -458,6 +501,9 @@ function handleFileRequest(array $settings, array $input): array
 
     if ($action === 'list') {
         return ['entries' => listDirectory($settings, $path)];
+    }
+    if ($action === 'files') {
+        return listFiles($settings);
     }
     if ($action === 'terminal') {
         return runTerminal($settings, $input);
