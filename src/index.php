@@ -436,12 +436,14 @@ unset($_SESSION['error']);
 
     <div id="file-menu" popover>
         <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide">Go to File <kbd>P</kbd></button>
+        <button type="button" id="find-open" data-key="KeyF" popovertarget="file-menu" popovertargetaction="hide">Search in Files <kbd>F</kbd></button>
         <hr>
         <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>New File <kbd>N</kbd></button>
         <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>>New Directory</button>
         <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>>Upload File <kbd>U</kbd></button>
         <hr>
         <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled>Save <kbd>S</kbd></button>
+        <button type="button" id="reindent" data-key="KeyI" title="Shift+Alt+F" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('editfile') ?>>Re-indent <kbd>I</kbd></button>
         <button type="button" data-action="delete" data-key="KeyD" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>>Delete <kbd>D</kbd></button>
         <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>>Rename <kbd>R</kbd></button>
         <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled>Re-open <kbd>O</kbd></button>
@@ -459,6 +461,28 @@ unset($_SESSION['error']);
                 <ul id="tree"></ul>
                 <button type="button" class="ghost refresh" id="refresh" title="Refresh">↻</button>
             </nav>
+            <section class="find" id="find-panel" aria-label="Search in files" hidden>
+                <div class="find-head">
+                    <b>Search</b>
+                    <button type="button" class="ghost" id="find-close" title="Back to explorer (Esc)">×</button>
+                </div>
+                <form id="find-form">
+                    <input type="search" id="find-query" placeholder="Search" aria-label="Search" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <div class="find-options">
+                        <button type="button" class="ghost" data-option="case" aria-pressed="false" title="Match case">Aa</button>
+
+                        <button type="button" class="ghost" data-option="word" aria-pressed="false" title="Whole word">ab</button>
+                        <button type="button" class="ghost" data-option="regex" aria-pressed="false" title="Regular expression">.*</button>
+                        <button type="submit">Find</button>
+                    </div>
+                    <div class="find-replace" id="find-replace" <?= $hidden('editfile') ?>>
+                        <input type="text" id="find-replacement" placeholder="Replace" aria-label="Replace" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
+                        <button type="button" id="find-apply" disabled>Replace selected</button>
+                    </div>
+                </form>
+                <p id="find-status" role="status"></p>
+                <ul id="find-results"></ul>
+            </section>
         </aside>
 
         <div class="content">
@@ -476,6 +500,7 @@ unset($_SESSION['error']);
                 <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false" <?= $hidden('terminal') ?>>&gt;_ Terminal</button>
                 <span id="path">/</span>
                 <span class="end" id="cursor"></span>
+                <button type="button" class="ghost" id="lint-toggle" title="Show syntax errors"></button>
                 <span>Tab size: 4</span>
                 <span id="language">Text</span>
             </footer>

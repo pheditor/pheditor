@@ -235,6 +235,17 @@ h1 {
     border: 0;
     background: transparent;
 }
+.tab [role="tab"] {
+    touch-action: manipulation;
+}
+
+.tab.preview [role="tab"] {
+    font-style: italic;
+}
+.tab.invalid [role="tab"] {
+    color: #e5484d;
+
+}
 
 .tab .close {
     margin-right: 0.25rem;
@@ -655,4 +666,93 @@ dialog h2 {
 
 #quick-status:empty {
     display: none;
+}
+.sidebar.finding > #search,
+.sidebar.finding > .files {
+    display: none;
+}
+
+.find,
+.find form,
+.find-replace {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+
+.find {
+    flex: 1;
+    min-height: 0;
+}
+
+.find-head,
+.find-options,
+.find label {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.find-head {
+    justify-content: space-between;
+}
+
+.find-options [type="submit"] {
+    margin-left: auto;
+}
+
+.find-options [aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--hover);
+}
+
+#find-status {
+    margin: 0;
+    color: var(--muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+
+}
+
+#find-status:empty {
+    display: none;
+}
+
+#find-results {
+    flex: 1;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+#find-results ul {
+    margin: 0 0 0.5rem;
+    padding: 0 0 0 1rem;
+    list-style: none;
+}
+
+.find label b {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.find label small {
+    color: var(--muted);
+}
+
+#find-results li button {
+    width: 100%;
+
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+
+#find-results mark {
+    background: var(--accent);
+    color: #212529;
 }

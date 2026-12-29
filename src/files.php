@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
-const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'tpl', 'md', 'xml', 'json'];
+const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'md', 'xml', 'json'];
 const PHEDITOR_MAX_FILE_BYTES = 2097152;
+const PHEDITOR_MAX_FORCED_BYTES = 10485760;
 const PHEDITOR_PERMISSIONS = ['newfile', 'newdir', 'editfile', 'deletefile', 'deletedir', 'renamefile', 'renamedir', 'changepassword', 'uploadfile', 'terminal', 'movefile'];
 const PHEDITOR_NAME_PATTERN = '#^(?!\.|pheditor-data$|pheditor\.env\.php$)[^/\\\\\x00-\x1F]+$#iu';
 const PHEDITOR_SEARCH_MAX_FILES = 5000;
 const PHEDITOR_SEARCH_MAX_FOLDERS = 2000;
+const PHEDITOR_SEARCH_MAX_MATCHES = 1000;
+const PHEDITOR_SEARCH_MAX_SECONDS = 10;
+const PHEDITOR_SEARCH_MAX_QUERY = 1000;
 
 /**
  * Resolves a relative path inside the root, or null when it is missing or off limits.
@@ -122,11 +126,9 @@ function listFiles(array $settings): array
     return ['files' => $files, 'truncated' => false];
 }
 /**
- * Reads an editable UTF-8 text file.
- *
- * @return array{0: string, 1: string} Absolute path and content.
+ * Resolves the path of an existing file with an editable extension.
  */
-function readEditableFile(array $settings, string $relative): array
+function editablePath(array $settings, string $relative): string
 {
     $path = resolvePath($settings, $relative);
 
@@ -134,19 +136,266 @@ function readEditableFile(array $settings, string $relative): array
         throw new RuntimeException('File not found or not editable.');
     }
 
-    if (filesize($path) > PHEDITOR_MAX_FILE_BYTES) {
+    return $path;
+}
+
+/**
+ * Tells whether content cannot be handled as UTF-8 text.
+ */
+function isBinaryContent(string $content): bool
+{
+    return str_contains($content, "\0") || preg_match('//u', $content) !== 1;
+}
+
+/**
+ * Reads an editable file; large and binary files are only read when forced.
+
+ *
+ * @return array{0: string, 1: string} Absolute path and content.
+ */
+function readEditableFile(array $settings, string $relative, bool $force = false): array
+{
+    $path = editablePath($settings, $relative);
+
+    if (filesize($path) > ($force ? PHEDITOR_MAX_FORCED_BYTES : PHEDITOR_MAX_FILE_BYTES)) {
         throw new RuntimeException('The file is too large to edit.');
     }
 
     $content = file_get_contents($path);
 
-    if ($content === false || preg_match('//u', $content) !== 1) {
+    if ($content === false || (!$force && isBinaryContent($content))) {
         throw new RuntimeException('Only readable UTF-8 files can be edited.');
     }
 
     return [$path, $content];
 }
 
+/**
+ * Returns a file for the editor, or asks for a confirmation when it is large or binary.
+ *
+ * @return array<string, mixed>
+ */
+function openEditableFile(array $settings, string $relative, bool $force): array
+{
+    $path = editablePath($settings, $relative);
+    $size = (int) filesize($path);
+    $large = $size > PHEDITOR_MAX_FILE_BYTES;
+
+    if ($size > PHEDITOR_MAX_FORCED_BYTES) {
+
+        throw new RuntimeException('The file is too large to edit.');
+    }
+
+    if ($large && !$force) {
+        $sample = (string) file_get_contents($path, false, null, 0, 8192);
+
+        return ['confirm' => ['large' => true, 'binary' => str_contains($sample, "\0"), 'size' => $size]];
+    }
+
+    [, $content] = readEditableFile($settings, $relative, true);
+    $binary = isBinaryContent($content);
+
+    if ($binary && !$force) {
+        return ['confirm' => ['large' => false, 'binary' => true, 'size' => $size]];
+    }
+
+    return [
+        'content' => $binary ? base64_encode($content) : $content,
+        'hash' => hash('sha256', $content),
+        'binary' => $binary,
+        'forced' => $large || $binary,
+    ];
+}
+
+/**
+ * Builds the regular expression of a search request.
+ */
+function searchPattern(array $input): string
+{
+    $query = $input['query'] ?? null;
+
+    if (!is_string($query) || $query === '' || strlen($query) > PHEDITOR_SEARCH_MAX_QUERY || strpbrk($query, "\0\x01") !== false) {
+        throw new RuntimeException('Invalid search text.');
+    }
+
+    $body = empty($input['regex']) ? preg_quote($query) : $query;
+
+    if (!empty($input['word'])) {
+        $letter = '[\p{L}\p{M}\p{N}_\x{200C}]';
+        $body = "(?<!{$letter})(?:{$body})(?!{$letter})";
+    }
+
+    $pattern = "\x01(*ANYCRLF){$body}\x01um" . (empty($input['case']) ? 'i' : '');
+
+    if (@preg_match($pattern, '') !== 0) {
+        throw new RuntimeException('The pattern is invalid or matches empty text.');
+    }
+
+    return $pattern;
+
+}
+
+/**
+ * Cuts a byte range out of a UTF-8 text without splitting a character.
+ */
+function textSlice(string $content, int $from, int $to): string
+{
+    while ($from < $to && (ord($content[$from]) & 0xC0) === 0x80) {
+        $from++;
+    }
+
+    while ($to > $from && $to < strlen($content) && (ord($content[$to]) & 0xC0) === 0x80) {
+        $to--;
+    }
+
+    return substr($content, $from, $to - $from);
+}
+
+/**
+ * Finds the matches of one file with a short preview of their lines, or null when the pattern fails on it.
+ *
+ * @return list<array{line: int, before: string, match: string, after: string}>|null
+ */
+function findMatches(string $pattern, string $content, int $limit): ?array
+{
+    $matches = [];
+    $line = 1;
+    $lineStart = 0;
+    $last = 0;
+    $firstLine = fn (string $text): string => substr($text, 0, strcspn($text, "\r\n"));
+
+    $result = preg_replace_callback($pattern, function (array $found) use ($content, $firstLine, &$matches, &$line, &$lineStart, &$last): string {
+
+        [$text, $offset] = $found[0];
+        $skipped = substr($content, $last, $offset - $last);
+        $break = strrpos($skipped, "\n");
+
+        if ($break !== false) {
+            $line += substr_count($skipped, "\n");
+            $lineStart = $last + $break + 1;
+        }
+
+        $last = $offset;
+        $end = $offset + strlen($text);
+        $matches[] = [
+            'line' => $line,
+            'before' => textSlice($content, max($lineStart, $offset - 80), $offset),
+            'match' => $firstLine(textSlice($content, $offset, min($end, $offset + 200))),
+            'after' => $firstLine(textSlice($content, $end, min(strlen($content), $end + 120))),
+        ];
+
+        return '';
+    }, $content, $limit, $count, PREG_OFFSET_CAPTURE);
+
+    return $result === null ? null : $matches;
+}
+
+/**
+ * Searches the visible editable files.
+ *
+ * @return array{results: list<array{path: string, hash: string, matches: list<array<string, mixed>>}>, truncated: bool}
+ */
+function searchFiles(array $settings, array $input): array
+{
+    $pattern = searchPattern($input);
+
+    ['files' => $files, 'truncated' => $truncated] = listFiles($settings);
+    $results = [];
+    $remaining = PHEDITOR_SEARCH_MAX_MATCHES;
+    $deadline = microtime(true) + PHEDITOR_SEARCH_MAX_SECONDS;
+
+    foreach ($files as $relative) {
+        if ($remaining === 0 || microtime(true) > $deadline) {
+            $truncated = true;
+            break;
+        }
+
+        if (!is_readable($settings['root'] . '/' . $relative)) {
+            continue;
+        }
+
+        try {
+            [, $content] = readEditableFile($settings, $relative);
+        } catch (RuntimeException) {
+            continue;
+        }
+
+        $matches = findMatches($pattern, $content, $remaining);
+
+        if ($matches === null) {
+            $truncated = true;
+        } elseif ($matches !== []) {
+            $results[] = ['path' => $relative, 'hash' => hash('sha256', $content), 'matches' => $matches];
+            $remaining -= count($matches);
+        }
+    }
+
+    return ['results' => $results, 'truncated' => $truncated || $remaining === 0];
+
+}
+
+/**
+ * Writes new content over a file that is unchanged since it was read by the client, keeping a revision.
+ *
+ * @return string Hash of the stored content.
+ */
+function saveFile(array $settings, string $path, string $current, string $content, mixed $hash, bool $force = false): string
+{
+
+    requirePermission($settings, 'editfile');
+
+    if ($hash !== hash('sha256', $current)) {
+        throw new RuntimeException('The file changed on the server. Copy your changes and re-open it.');
+    }
+
+    if (strlen($content) > ($force ? PHEDITOR_MAX_FORCED_BYTES : PHEDITOR_MAX_FILE_BYTES)) {
+        throw new RuntimeException('The file would be too large.');
+    }
+
+    if (!is_writable($path)) {
+        throw new RuntimeException('The file is not writable.');
+    }
+
+    if ($content !== $current) {
+        backupFile($settings, $path, $current);
+
+        if (file_put_contents($path, $content, LOCK_EX) === false) {
+            throw new RuntimeException('Unable to save the file.');
+        }
+    }
+
+    return hash('sha256', $content);
+
+}
+
+/**
+ * Replaces every match inside one file.
+ *
+ * @return array{count: int, hash: string}
+ */
+function replaceInFile(array $settings, string $relative, array $input): array
+{
+    requirePermission($settings, 'editfile');
+
+    $pattern = searchPattern($input);
+    $replacement = $input['replacement'] ?? null;
+
+    if (!is_string($replacement) || strlen($replacement) > PHEDITOR_SEARCH_MAX_QUERY) {
+        throw new RuntimeException('Invalid replacement text.');
+    }
+
+    [$file, $current] = readEditableFile($settings, $relative);
+
+    $content = empty($input['regex'])
+        ? preg_replace_callback($pattern, fn (): string => $replacement, $current, -1, $count)
+        : preg_replace($pattern, $replacement, $current, -1, $count);
+
+    if ($content === null) {
+        throw new RuntimeException('The pattern is too complex for this file.');
+    }
+
+    return ['count' => $count, 'hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '')];
+}
 
 /**
  * Returns the folder that holds the revisions of a file.
@@ -505,6 +754,12 @@ function handleFileRequest(array $settings, array $input): array
     if ($action === 'files') {
         return listFiles($settings);
     }
+    if ($action === 'search') {
+        return searchFiles($settings, $input);
+    }
+    if ($action === 'replace') {
+        return replaceInFile($settings, $path, $input);
+    }
     if ($action === 'terminal') {
         return runTerminal($settings, $input);
     }
@@ -516,44 +771,35 @@ function handleFileRequest(array $settings, array $input): array
         return changeEntry($settings, $action, $path, $input);
     }
 
-    [$file, $current] = readEditableFile($settings, $path);
-
     if ($action === 'open') {
-        return ['content' => $current, 'hash' => hash('sha256', $current)];
+        return openEditableFile($settings, $path, !empty($input['force']));
     }
+
+    $force = $action === 'save' && !empty($input['force']);
+    [$file, $current] = readEditableFile($settings, $path, $force);
+
     if ($action === 'revisions') {
         return ['revisions' => listRevisions($settings, $file)];
     }
 
     if ($action === 'revision') {
-
         return ['content' => readRevision($settings, $file, $input['id'] ?? null)];
     }
 
     $content = $input['content'] ?? null;
 
-    if ($action !== 'save' || !is_string($content) || strlen($content) > PHEDITOR_MAX_FILE_BYTES) {
+    if ($action !== 'save' || !is_string($content)) {
         throw new RuntimeException('Invalid request.');
     }
 
-    requirePermission($settings, 'editfile');
-    if (($input['hash'] ?? '') !== hash('sha256', $current)) {
-        throw new RuntimeException('The file changed on the server. Copy your changes and re-open it.');
+
+    if (!empty($input['binary'])) {
+        $content = $force ? base64_decode($content, true) : false;
+
+        if ($content === false) {
+            throw new RuntimeException('Invalid request.');
+        }
     }
 
-    if (!is_writable($file)) {
-        throw new RuntimeException('The file is not writable.');
-    }
-
-    if ($content === $current) {
-        return ['hash' => hash('sha256', $current)];
-    }
-    backupFile($settings, $file, $current);
-
-    if (file_put_contents($file, $content, LOCK_EX) === false) {
-        throw new RuntimeException('Unable to save the file.');
-    }
-
-
-    return ['hash' => hash('sha256', $content)];
+    return ['hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '', $force)];
 }

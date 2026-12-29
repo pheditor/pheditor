@@ -1,8 +1,10 @@
+import { EditorView } from '@codemirror/view';
 import { setupUpload } from './upload.js';
 import { setupHistory } from './history.js';
 import { setupTerminal } from './terminal.js';
 import { setupTabs } from './tabs.js';
 import { setupQuickOpen } from './quickopen.js';
+import { setupSearch } from './search.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -112,15 +114,36 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         display,
         request,
         notify,
+        ask,
         confirmDiscard,
         onChange: (path) => path && select({ path, folder: false }),
     });
 
-    const openFile = async (path) => {
-        if (await tabs.open(path)) {
+    const openFile = async (path, pinned = false) => {
+        if (await tabs.open(path, pinned)) {
             onOpen();
+
             view.focus();
         }
+    };
+    const reveal = async (path, { line, before, match }) => {
+        await openFile(path);
+
+        const { doc } = view.state;
+
+        if (tabs.current() !== path || line > doc.lines) {
+            return;
+        }
+
+        const target = doc.line(line);
+        const index = target.text.indexOf(before + match);
+        const from = index < 0 ? target.from : target.from + index + before.length;
+
+        view.dispatch({
+            selection: { anchor: from, head: index < 0 ? from : from + match.length },
+            effects: EditorView.scrollIntoView(from, { y: 'center' }),
+
+        });
     };
 
     const filter = () => {
@@ -166,6 +189,11 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
                         expanded.delete(entry.path);
                     } else {
                         expand();
+                    }
+                });
+                button.addEventListener('dblclick', () => {
+                    if (!entry.folder) {
+                        openFile(entry.path, true);
                     }
                 });
                 button.addEventListener('contextmenu', (event) => {
@@ -234,6 +262,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             await request(action, data);
 
             const reopen = action === 'rename' && !folder && tabs.current() === path;
+            const pinned = !tabs.isPreview(path);
 
             if (changes) {
                 tabs.remove(affected);
@@ -245,9 +274,9 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             refresh();
 
             if (action === 'create') {
-                openFile(`${data.path}/${data.name}`.replace(/^\//, ''));
+                openFile(`${data.path}/${data.name}`.replace(/^\//, ''), true);
             } else if (reopen) {
-                openFile(`${parentOf(path)}/${data.name}`.replace(/^\//, ''));
+                openFile(`${parentOf(path)}/${data.name}`.replace(/^\//, ''), pinned);
             }
         } catch (error) {
             notify(error.message, true);
@@ -290,6 +319,14 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     const openHistory = setupHistory({ view, request, notify, extensions });
     const quickOpen = setupQuickOpen({ request, notify, open: openFile });
     setupTerminal({ request });
+    setupSearch({
+        request,
+        notify,
+        ask,
+        tabs,
+        reveal,
+        selection: () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
+    });
 
 
     element('goto-file').addEventListener('click', quickOpen);
@@ -340,8 +377,15 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     element('logout-dialog').addEventListener('submit', (event) => {
         leaving = event.submitter.value === 'logout';
     });
+    let modifierHeld = false;
+    const trackModifier = ({ ctrlKey, metaKey }) => (modifierHeld = ctrlKey || metaKey);
+
+    addEventListener('keydown', trackModifier, true);
+    addEventListener('keyup', trackModifier, true);
+
+    addEventListener('blur', () => (modifierHeld = false));
     addEventListener('beforeunload', (event) => {
-        if (!leaving && tabs.hasUnsaved()) {
+        if (!leaving && (modifierHeld || tabs.hasUnsaved())) {
             event.preventDefault();
         }
     });

@@ -19,7 +19,16 @@ export function setupShortcuts(actions) {
         { keys: ['Ctrl', '`'], label: 'Toggle terminal', match: (event) => event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'Backquote', run: actions.toggleTerminal },
         { keys: [mod, 'J'], label: 'Toggle terminal', match: (event) => plain(event, 'KeyJ'), run: actions.toggleTerminal },
         { keys: [mod, 'B'], label: 'Toggle sidebar', match: (event) => plain(event, 'KeyB'), run: actions.toggleSidebar },
-        { keys: [mod, 'Shift', 'E'], label: 'Focus explorer', match: (event) => primary(event) && event.shiftKey && event.code === 'KeyE', run: actions.focusExplorer },
+        { keys: [mod, 'Shift', 'F'], label: 'Search in files', match: (event) => primary(event) && event.shiftKey && event.code === 'KeyF', run: () => element('find-open').click() },
+        {
+            keys: [mod, 'Shift', 'E'],
+            label: 'Focus explorer',
+            match: (event) => primary(event) && event.shiftKey && event.code === 'KeyE',
+            run: () => {
+                element('find-close').click();
+                actions.focusExplorer();
+            },
+        },
         { keys: ['Alt', 'W'], label: 'Close tab', match: (event) => alt(event) && event.code === 'KeyW', run: actions.closeTab },
         { keys: ['Alt', 'PageUp'], label: 'Previous tab', match: (event) => alt(event) && event.code === 'PageUp', run: () => actions.cycleTab(-1) },
         { keys: ['Alt', 'PageDown'], label: 'Next tab', match: (event) => alt(event) && event.code === 'PageDown', run: () => actions.cycleTab(1) },

@@ -8,9 +8,9 @@ const maxLoaded = 5;
 /**
  * Manages the open files; all tabs share one editor view and only recent or unsaved ones keep their state.
  *
- * @param {{view: EditorView, createState: Function, display: Function, request: Function, notify: Function, confirmDiscard: Function, onChange: (path: string) => void}} options
+ * @param {{view: EditorView, createState: Function, display: Function, request: Function, notify: Function, ask: Function, confirmDiscard: Function, onChange: (path: string) => void}} options
  */
-export function setupTabs({ view, createState, display, request, notify, confirmDiscard, onChange }) {
+export function setupTabs({ view, createState, display, request, notify, ask, confirmDiscard, onChange }) {
     let tabs = [];
 
     let active = null;
@@ -19,7 +19,15 @@ export function setupTabs({ view, createState, display, request, notify, confirm
 
     const documentOf = (tab) => (tab === active ? view.state.doc : tab.state.doc);
     const isDirty = (tab) => tab.state !== null && !documentOf(tab).eq(tab.saved);
-    const mark = (tab) => tab.node?.classList.toggle('dirty', isDirty(tab));
+    const mark = (tab) => {
+        tab.node?.classList.toggle('dirty', isDirty(tab));
+        tab.node?.classList.toggle('preview', tab.preview);
+        tab.node?.classList.toggle('invalid', Boolean(tab.invalid));
+    };
+    const pin = (tab) => {
+        tab.preview = false;
+        mark(tab);
+    };
 
     const labelOf = (tab) => {
         const parts = tab.path.split('/');
@@ -29,82 +37,142 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         return repeated && parts.length ? `${name} — ${parts.at(-1)}` : name;
     };
 
+    const createTab = (tab) => {
+        const item = document.createElement('div');
+        const open = document.createElement('button');
+        const closer = document.createElement('button');
+
+        item.className = 'tab';
+        open.type = closer.type = 'button';
+        open.setAttribute('role', 'tab');
+        open.title = `/${tab.path}`;
+        open.dir = 'auto';
+        closer.className = 'close';
+        closer.title = 'Close (Alt+W)';
+        closer.setAttribute('aria-label', `Close ${tab.path}`);
+
+        open.addEventListener('click', () => show(tab));
+        open.addEventListener('dblclick', () => pin(tab));
+        closer.addEventListener('click', () => close(tab));
+        item.addEventListener('auxclick', (event) => {
+            if (event.button === 1) {
+                event.preventDefault();
+
+                close(tab);
+            }
+        });
+        item.append(open, closer);
+
+        return item;
+    };
+
     const render = () => {
-        element('tabs').replaceChildren(...tabs.map((tab) => {
-            const item = document.createElement('div');
-            const open = document.createElement('button');
-            const closer = document.createElement('button');
+        const strip = element('tabs');
+        const nodes = tabs.map((tab) => {
+            tab.node ??= createTab(tab);
 
-            item.className = `tab${tab === active ? ' active' : ''}`;
-            open.type = closer.type = 'button';
-            open.setAttribute('role', 'tab');
+            const open = tab.node.firstChild;
+            const label = labelOf(tab);
+
+            if (open.textContent !== label) {
+                open.textContent = label;
+            }
+
+            tab.node.classList.toggle('active', tab === active);
             open.setAttribute('aria-selected', String(tab === active));
-            open.title = `/${tab.path}`;
-            open.dir = 'auto';
-            open.textContent = labelOf(tab);
-            closer.className = 'close';
-            closer.title = 'Close (Alt+W)';
-            closer.setAttribute('aria-label', `Close ${tab.path}`);
-
-
-            open.addEventListener('click', () => show(tab));
-            closer.addEventListener('click', () => close(tab));
-            item.addEventListener('auxclick', (event) => {
-                if (event.button === 1) {
-                    event.preventDefault();
-                    close(tab);
-                }
-            });
-
-            item.append(open, closer);
-            tab.node = item;
             mark(tab);
 
-            return item;
-        }));
+            return tab.node;
+        });
+
+        if (nodes.length !== strip.children.length || nodes.some((node, index) => strip.children[index] !== node)) {
+            strip.replaceChildren(...nodes);
+        }
 
         active?.node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
     };
 
     const status = () => {
         const path = active?.path ?? '';
 
         element('path').textContent = `/${path}`;
-        element('language').textContent = languageFor(path).name;
-        element('history').disabled = element('reopen').disabled = element('close').disabled = element('save').disabled = !active;
+        element('language').textContent = active?.forced ? (active.binary ? 'Binary' : 'Text') : languageFor(path).name;
+        element('reopen').disabled = element('close').disabled = element('save').disabled = !active;
+        element('history').disabled = !active || active.forced;
         onChange(path);
     };
 
-    const build = (tab, { content, hash }) => {
-        tab.hash = hash;
-        tab.eol = content.includes('\r\n') ? '\r\n' : '\n';
+    const load = async (path, force = false) => {
+        const result = await request('open', { path, force });
 
-        tab.state = createState(content, tab.path);
+        if (!result.confirm) {
+            return result;
+        }
+
+        const { large, binary, size } = result.confirm;
+        const kind = [large && 'large', binary && 'binary'].filter(Boolean).join(' ');
+        const accepted = await ask({
+            title: `Open ${kind} file?`,
+            message: `/${path} (${(size / 1048576).toFixed(2)} MB) may slow down or freeze the browser.${binary ? ' Editing binary content can corrupt the file.' : ''}`,
+            accept: 'Open anyway',
+
+        });
+
+        return accepted ? request('open', { path, force: true }) : null;
+    };
+    const pending = new Map();
+
+    const loadOnce = (path) => {
+        if (!pending.has(path)) {
+            pending.set(path, load(path).finally(() => pending.delete(path)));
+        }
+
+        return pending.get(path);
+    };
+    const build = (tab, { content, hash, binary, forced }) => {
+        const text = binary ? atob(content) : content;
+
+        tab.hash = hash;
+        tab.binary = binary;
+        tab.forced = forced;
+        tab.eol = !binary && text.includes('\r\n') ? '\r\n' : '\n';
+
+        tab.state = createState(text, tab.path, { plain: forced, binary });
         tab.saved = tab.state.doc;
         tab.scroll = null;
     };
 
+    const unload = (tab) => {
+        tab.position = tab.state.selection.main.head;
+        tab.state = tab.saved = tab.scroll = null;
+    };
+
+    const restore = (tab, result, position) => {
+        build(tab, result);
+
+        const anchor = Math.min(position, tab.state.doc.length);
+
+        tab.state = tab.state.update({ selection: { anchor } }).state;
+        tab.scroll = EditorView.scrollIntoView(anchor, { y: 'center' });
+    };
     const release = () => {
         tabs.filter((tab) => tab !== active && tab.state !== null && !isDirty(tab))
             .sort((a, b) => b.used - a.used)
             .slice(maxLoaded - 1)
-            .forEach((tab) => {
-                tab.position = tab.state.selection.main.head;
-                tab.state = tab.saved = tab.scroll = null;
-            });
+            .forEach(unload);
     };
 
     const activate = async (tab) => {
         if (tab.state === null) {
-            const result = await request('open', { path: tab.path });
+            const result = await load(tab.path, tab.forced);
+
+            if (!result) {
+                return;
+            }
 
             if (tab.state === null) {
-                build(tab, result);
-
-                const anchor = Math.min(tab.position, tab.state.doc.length);
-
-                tab.state = tab.state.update({ selection: { anchor } }).state;
-                tab.scroll = EditorView.scrollIntoView(anchor, { y: 'center' });
+                restore(tab, result, tab.position);
             }
         }
 
@@ -185,36 +253,55 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         remove([tab]);
     };
 
-    const open = async (path) => {
+    const add = (path, result, pinned) => {
+        const replaced = pinned ? undefined : tabs.find((item) => item.preview && !isDirty(item));
+
+        if (!replaced && tabs.length >= maxTabs) {
+            const [oldest] = tabs.filter((item) => item !== active && !isDirty(item)).sort((a, b) => a.used - b.used);
+
+            if (!oldest) {
+                notify('Too many unsaved tabs. Save or close one first.', true);
+
+                return false;
+            }
+
+            tabs.splice(tabs.indexOf(oldest), 1);
+        }
+
+        const tab = { path, used: 0, position: 0, preview: !pinned };
+
+
+        build(tab, result);
+
+        if (replaced) {
+            tabs.splice(tabs.indexOf(replaced), 1, tab);
+        } else {
+            tabs.splice(tabs.indexOf(active) + 1 || tabs.length, 0, tab);
+        }
+
+        return true;
+    };
+
+    const open = async (path, pinned = false) => {
+        const find = () => tabs.find((item) => item.path === path);
+
         wanted = path;
 
         try {
-            let tab = tabs.find((item) => item.path === path);
+            if (!find()) {
+                const result = await loadOnce(path);
 
-            if (!tab) {
-                const result = await request('open', { path });
-
-                if (wanted !== path) {
+                if (!result || wanted !== path || (!find() && !add(path, result, pinned))) {
                     return false;
                 }
-
-                if (tabs.length >= maxTabs) {
-                    const [oldest] = tabs.filter((item) => item !== active && !isDirty(item)).sort((a, b) => a.used - b.used);
-
-                    if (!oldest) {
-                        notify('Too many unsaved tabs. Save or close one first.', true);
-
-                        return false;
-                    }
-
-                    tabs.splice(tabs.indexOf(oldest), 1);
-                }
-
-
-                tab = { path, used: 0, position: 0 };
-                build(tab, result);
-                tabs.splice(tabs.indexOf(active) + 1 || tabs.length, 0, tab);
             }
+
+            const tab = find();
+
+            if (pinned) {
+                tab.preview = false;
+            }
+
 
             await activate(tab);
 
@@ -234,12 +321,13 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         }
 
         try {
-            const result = await request('open', { path: tab.path });
+            const result = await load(tab.path, tab.forced);
 
-            if (tab === active) {
+            if (result && tab === active) {
                 build(tab, result);
                 display(tab.state);
                 mark(tab);
+                status();
             }
         } catch (error) {
             notify(error.message, true);
@@ -258,9 +346,20 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         tab.saving = true;
 
         try {
-            const content = doc.sliceString(0, doc.length, tab.eol);
+            let content = doc.sliceString(0, doc.length, tab.eol);
 
-            tab.hash = (await request('save', { path: tab.path, content, hash: tab.hash })).hash;
+            if (tab.binary) {
+                if (/[^\x00-\xFF]/.test(content)) {
+                    throw new Error('Binary files accept only single-byte characters.');
+                }
+
+                content = btoa(content);
+            }
+
+            const data = { path: tab.path, content, hash: tab.hash, force: tab.forced, binary: tab.binary };
+
+
+            tab.hash = (await request('save', data)).hash;
             tab.saved = doc;
             mark(tab);
             notify('File saved.');
@@ -271,7 +370,47 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         }
     };
 
-    document.addEventListener('pheditor:change', () => active && mark(active));
+    const sync = async (paths) => {
+        for (const tab of tabs.filter((item) => paths.includes(item.path))) {
+            try {
+                const result = tab === active ? await load(tab.path, tab.forced) : null;
+
+                if (tab.state === null || isDirty(tab)) {
+                    continue;
+                }
+
+                if (tab !== active) {
+                    unload(tab);
+                    mark(tab);
+                } else if (result) {
+                    restore(tab, result, view.state.selection.main.head);
+                    display(tab.state, tab.scroll);
+                    mark(tab);
+                }
+            } catch (error) {
+                notify(error.message, true);
+            }
+        }
+    };
+    document.addEventListener('pheditor:change', () => {
+        if (!active) {
+            return;
+        }
+
+        if (isDirty(active)) {
+            active.preview = false;
+        }
+
+        mark(active);
+    });
+    document.addEventListener('pheditor:lint', ({ detail }) => {
+        const affected = detail === null ? tabs : tabs.filter((tab) => tab === active);
+
+        affected.forEach((tab) => {
+            tab.invalid = Boolean(detail);
+            mark(tab);
+        });
+    });
     blank();
 
     return {
@@ -281,6 +420,10 @@ export function setupTabs({ view, createState, display, request, notify, confirm
         reload,
         save,
         remove,
+        sync,
+
+        dirty: (path) => tabs.some((tab) => tab.path === path && isDirty(tab)),
+        isPreview: (path) => tabs.some((tab) => tab.path === path && tab.preview),
         current: () => active?.path ?? '',
         hasUnsaved: () => tabs.some(isDirty),
         affected: (path) => tabs.filter((tab) => tab.path === path || tab.path.startsWith(`${path}/`)),

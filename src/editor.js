@@ -1,5 +1,5 @@
 import { indentWithTab } from '@codemirror/commands';
-import { indentUnit } from '@codemirror/language';
+import { forceParsing, indentRange, indentUnit, language, syntaxTree } from '@codemirror/language';
 import { gotoLine, openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -7,6 +7,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { startFiles } from './files.js';
 import { languageFor } from './languages.js';
+import { applyLint, lintExtension, setupLintToggle } from './lint.js';
 import { setupShortcuts } from './shortcuts.js';
 
 const { nonce } = document.currentScript;
@@ -17,9 +18,11 @@ const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const mobile = matchMedia('(max-width: 720px)');
 const element = (id) => document.getElementById(id);
 let themeMode = storedTheme();
+const indentable = new Set(['php', 'html', 'javascript', 'json', 'css', 'xml']);
 const editorKeys = Prec.high(keymap.of([
     { key: 'Mod-g', run: gotoLine, preventDefault: true },
     { key: 'Ctrl-h', mac: 'Alt-Mod-f', run: openSearchPanel, preventDefault: true },
+    { key: 'Shift-Alt-f', run: reindent, preventDefault: true },
 ]));
 
 const view = element('editor') && new EditorView({
@@ -40,8 +43,9 @@ function isDark() {
  *
  * @param {string} doc
  * @param {string} path
+ * @param {{plain?: boolean, binary?: boolean}} options Plain skips highlighting; binary keeps every byte.
  */
-function createState(doc = '', path = '') {
+function createState(doc = '', path = '', { plain = false, binary = false } = {}) {
     return EditorState.create({
         doc,
         extensions: [
@@ -52,8 +56,10 @@ function createState(doc = '', path = '') {
             EditorState.tabSize.of(4),
             EditorState.readOnly.of(path === ''),
             EditorView.lineWrapping,
-            languageFor(path).extension(),
+            plain ? [] : languageFor(path).extension(),
+            binary ? EditorState.lineSeparator.of('\n') : [],
             theme.of(isDark() ? oneDark : []),
+            lintExtension(),
             EditorView.cspNonce.of(nonce),
             EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
@@ -96,6 +102,7 @@ function viewerExtensions(path) {
 function display(state, scroll = null) {
     view.setState(state);
     view.dispatch({ effects: [theme.reconfigure(isDark() ? oneDark : []), ...(scroll ? [scroll] : [])] });
+    applyLint(view);
     showCursor(view.state);
 
 }
@@ -110,6 +117,55 @@ function showCursor(state) {
 
 
     element('cursor').textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
+}
+/**
+ * Tells whether a line starts inside a multi-line string, where leading spaces are content.
+ *
+ * @param {EditorState} state
+ * @param {number} position
+ * @returns {boolean}
+ */
+
+function startsInString(state, position) {
+    for (let node = syntaxTree(state).resolveInner(position, -1); node; node = node.parent) {
+        if (/String|Heredoc|Template/.test(node.name) && node.from < position && node.to > position) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Fixes the indentation of the selected lines, or of the whole file without a selection.
+ *
+ * @param {EditorView} target
+ * @returns {boolean} Whether the file can be re-indented.
+ */
+function reindent(target) {
+    const { from, to, empty } = target.state.selection.main;
+    const end = empty ? target.state.doc.length : to;
+
+    if (target.state.readOnly || !indentable.has(target.state.facet(language)?.name)) {
+        return false;
+    }
+
+    forceParsing(target, end, 1000);
+
+    const changes = [];
+
+    indentRange(target.state, empty ? 0 : from, end).iterChanges((start, stop, newStart, newStop, insert) => {
+        if (!startsInString(target.state, start)) {
+            changes.push({ from: start, to: stop, insert });
+        }
+
+    });
+
+    if (changes.length) {
+        target.dispatch({ changes, userEvent: 'indent' });
+    }
+
+    return true;
 }
 
 /**
@@ -184,6 +240,11 @@ function startEditor() {
 
 
     setSidebar(!mobile.matches);
+    setupLintToggle(view);
+    element('reindent').addEventListener('click', () => {
+        reindent(view);
+        view.focus();
+    });
 
     const commands = startFiles({ view, createState, display, extensions: viewerExtensions, onOpen: () => mobile.matches && setSidebar(false) });
 

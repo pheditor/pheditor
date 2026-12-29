@@ -13,7 +13,6 @@ const languages = {
     php: { name: 'PHP', extension: () => [php({ baseLanguage: html().language }), html().support] },
     html: markup,
     htm: markup,
-    tpl: markup,
     js: { name: 'JavaScript', extension: () => javascript() },
     json: { name: 'JSON', extension: () => json() },
     css: { name: 'CSS', extension: () => css() },
