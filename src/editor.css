@@ -100,7 +100,7 @@ h1 {
 
 .actions {
     display: flex;
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 
 [popover] {
@@ -113,7 +113,8 @@ h1 {
 }
 
 #file-menu {
-    inset: 2.75rem auto auto 8rem;
+    inset: 2.75rem auto auto;
+    inset-inline-start: 8rem;
     width: 14rem;
     margin: 0;
     padding: 0.35rem;
@@ -164,7 +165,7 @@ h1 {
     gap: 0.5rem;
     width: 16rem;
     padding: 0.5rem;
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
     background: var(--bg);
 }
 
@@ -334,7 +335,7 @@ h1 {
 }
 
 .statusbar .end {
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 .statusbar {
     flex-wrap: wrap;
@@ -356,7 +357,8 @@ h1 {
 }
 
 #indent-menu {
-    inset: auto 0.5rem 3rem auto;
+    inset: auto auto 3rem;
+    inset-inline-end: 0.5rem;
     width: 16rem;
     margin: 0;
     padding: 0.35rem;
@@ -365,7 +367,7 @@ h1 {
 #indent-menu button {
     width: 100%;
     border: 0;
-    text-align: left;
+    text-align: start;
 }
 
 
@@ -402,13 +404,14 @@ h1 {
 
     .sidebar {
         position: absolute;
-        inset: 0 auto 0 0;
+        inset-block: 0;
+        inset-inline: 0 auto;
         z-index: 10;
         box-shadow: 8px 0 24px rgb(0 0 0 / 0.25);
     }
 
     #file-menu {
-        left: 0.5rem;
+        inset-inline-start: 0.5rem;
     }
 }
 dialog {
@@ -666,7 +669,7 @@ dialog h2 {
 }
 
 #history-status {
-    margin-right: auto;
+    margin-inline-end: auto;
     align-self: center;
     color: var(--muted);
 }
@@ -751,7 +754,7 @@ dialog h2 {
 }
 
 .find-options [type="submit"] {
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 
 .find-options [aria-pressed="true"] {
@@ -850,4 +853,12 @@ dialog h2 {
 
 #tfa-secret {
     overflow-wrap: anywhere;
+}
+.locale {
+    padding: 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: inherit;
+    font: inherit;
 }

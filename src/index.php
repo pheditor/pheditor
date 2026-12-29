@@ -390,6 +390,10 @@ header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 
 $config = readConfig($configFile);
+$languages = availableLanguages();
+$cookie = $_COOKIE['pheditor_lang'] ?? '';
+$language = detectLanguage($languages, is_string($cookie) ? $cookie : '', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+translations($languages[$language] + $languages['en']);
 $data = $config['PHEDITOR_DATA_DIR'] ?? __DIR__ . '/pheditor-data';
 editableExtensions($config['PHEDITOR_EXTENSIONS'] ?? '');
 $permissions = array_filter(array_map('trim', explode(',', $config['PHEDITOR_PERMISSIONS'] ?? ''))) ?: PHEDITOR_PERMISSIONS;
@@ -556,7 +560,7 @@ $error = $_SESSION['error'] ?? '';
 unset($_SESSION['error']);
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="<?= $language ?>" dir="<?= e('_dir') ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -569,58 +573,60 @@ unset($_SESSION['error']);
 <?php if ($authenticated) : ?>
     <?php $hidden = fn (string ...$any): string => array_intersect($any, $permissions) === [] ? 'hidden' : ''; ?>
     <header class="topbar">
-        <button type="button" class="ghost" id="sidebar-toggle" title="Toggle sidebar (Ctrl+B)" aria-controls="sidebar">☰</button>
+        <button type="button" class="ghost" id="sidebar-toggle" title="<?= e('toggle_sidebar') ?>" aria-controls="sidebar">☰</button>
         <h1 title="Pheditor <?= PHEDITOR_VERSION ?>">Pheditor</h1>
-        <button type="button" class="ghost" popovertarget="file-menu">File ▾</button>
+        <button type="button" class="ghost" popovertarget="file-menu"><?= e('file') ?> ▾</button>
         <div class="actions">
-            <button type="button" class="ghost" popovertarget="help" title="Keyboard shortcuts">?</button>
+            <?= languagePicker($languages, $language) ?>
+            <button type="button" class="ghost" popovertarget="help" title="<?= e('shortcuts') ?>">?</button>
             <button type="button" class="ghost" id="theme-toggle">◐</button>
-            <button type="button" class="ghost" id="password" <?= $hidden('changepassword') ?>>Password</button>
-            <button type="button" class="ghost" id="two-factor" title="Two-factor authentication" <?= $hidden('changepassword') ?>>2FA</button>
-            <button type="button" class="ghost danger" id="logout">Logout</button>
+            <button type="button" class="ghost" id="password" <?= $hidden('changepassword') ?>><?= e('password') ?></button>
+            <button type="button" class="ghost" id="two-factor" title="<?= e('two_factor') ?>" <?= $hidden('changepassword') ?>>2FA</button>
+            <button type="button" class="ghost danger" id="logout"><?= e('logout') ?></button>
         </div>
     </header>
 
     <div id="file-menu" popover>
-        <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide">Go to File <kbd>P</kbd></button>
-        <button type="button" id="find-open" data-key="KeyF" popovertarget="file-menu" popovertargetaction="hide">Search in Files <kbd>F</kbd></button>
-        <hr>
-        <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>New File <kbd>N</kbd></button>
-        <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>>New Directory</button>
-        <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>>Upload File <kbd>U</kbd></button>
-        <hr>
-        <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled>Save <kbd>S</kbd></button>
-        <button type="button" id="reindent" data-key="KeyI" title="Shift+Alt+F" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('editfile') ?>>Re-indent <kbd>I</kbd></button>
-        <button type="button" data-action="delete" data-key="KeyD" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>>Delete <kbd>D</kbd></button>
-        <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>>Rename <kbd>R</kbd></button>
-        <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled>Re-open <kbd>O</kbd></button>
-        <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled>History <kbd>H</kbd></button>
-        <hr>
-        <button type="button" id="download" popovertarget="file-menu" popovertargetaction="hide">Download</button>
-        <button type="button" id="move" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>>Move</button>
-        <button type="button" id="copy" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>Copy</button>
-        <button type="button" id="trash" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile') ?>>Trash</button>
-        <button type="button" id="activity" popovertarget="file-menu" popovertargetaction="hide">Activity</button>
+        <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide"><?= e('goto_file') ?> <kbd>P</kbd></button>
+        <button type="button" id="find-open" data-key="KeyF" popovertarget="file-menu" popovertargetaction="hide"><?= e('search_files') ?> <kbd>F</kbd></button>
 
         <hr>
-        <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled>Close <kbd>C</kbd></button>
+        <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('new_file') ?> <kbd>N</kbd></button>
+        <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>><?= e('new_dir') ?></button>
+        <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>><?= e('upload_file') ?> <kbd>U</kbd></button>
+        <hr>
+        <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('save') ?> <kbd>S</kbd></button>
+        <button type="button" id="reindent" data-key="KeyI" title="Shift+Alt+F" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('editfile') ?>><?= e('reindent') ?> <kbd>I</kbd></button>
+        <button type="button" data-action="delete" data-key="KeyD" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>><?= e('delete') ?> <kbd>D</kbd></button>
+        <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>><?= e('rename') ?> <kbd>R</kbd></button>
+        <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('reopen') ?> <kbd>O</kbd></button>
+        <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('history') ?> <kbd>H</kbd></button>
+        <hr>
+        <button type="button" id="download" popovertarget="file-menu" popovertargetaction="hide"><?= e('download') ?></button>
+        <button type="button" id="move" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>><?= e('move') ?></button>
+        <button type="button" id="copy" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('copy') ?></button>
+        <button type="button" id="trash" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile') ?>><?= e('trash') ?></button>
+        <button type="button" id="activity" popovertarget="file-menu" popovertargetaction="hide"><?= e('activity') ?></button>
+
+        <hr>
+        <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('close') ?> <kbd>C</kbd></button>
     </div>
 
     <main class="workspace" data-token="<?= $_SESSION['token'] ?>">
         <aside class="sidebar" id="sidebar">
-            <input type="search" id="search" placeholder="Filter open folders…" aria-label="Filter files">
-            <nav class="files" aria-label="Files">
+            <input type="search" id="search" placeholder="<?= e('filter') ?>" aria-label="<?= e('filter') ?>" dir="auto">
+            <nav class="files" aria-label="Files" dir="ltr">
                 <button type="button" class="ghost folder" id="root">/</button>
                 <ul id="tree"></ul>
                 <button type="button" class="ghost refresh" id="refresh" title="Refresh">↻</button>
             </nav>
             <section class="find" id="find-panel" aria-label="Search in files" hidden>
                 <div class="find-head">
-                    <b>Search</b>
+                    <b><?= e('search') ?></b>
                     <button type="button" class="ghost" id="find-close" title="Back to explorer (Esc)">×</button>
                 </div>
                 <form id="find-form">
-                    <input type="search" id="find-query" placeholder="Search" aria-label="Search" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <input type="search" id="find-query" placeholder="<?= e('search') ?>" aria-label="<?= e('search') ?>" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
                     <div class="find-options">
                         <button type="button" class="ghost" data-option="case" aria-pressed="false" title="Match case">Aa</button>
 
@@ -639,9 +645,9 @@ unset($_SESSION['error']);
         </aside>
 
         <div class="content">
-            <div class="tabs" id="tabs" role="tablist" aria-label="Open files"></div>
-            <div id="editor"></div>
-            <section class="terminal" id="terminal" aria-label="Terminal" hidden>
+            <div class="tabs" id="tabs" role="tablist" aria-label="Open files" dir="ltr"></div>
+            <div id="editor" dir="ltr"></div>
+            <section class="terminal" id="terminal" aria-label="<?= e('terminal') ?>" dir="ltr" hidden>
                 <pre id="terminal-output" role="log"></pre>
                 <label class="prompt">
 
@@ -650,8 +656,8 @@ unset($_SESSION['error']);
                 </label>
             </section>
             <footer class="statusbar">
-                <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false" <?= $hidden('terminal') ?>>&gt;_ Terminal</button>
-                <span id="path">/</span>
+                <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false" <?= $hidden('terminal') ?>>&gt;_ <?= e('terminal') ?></button>
+                <span id="path" dir="ltr">/</span>
                 <span class="end" id="cursor"></span>
                 <button type="button" class="ghost" id="lint-toggle" title="Show syntax errors"></button>
                 <button type="button" class="ghost" id="indent-toggle" popovertarget="indent-menu" title="Indentation"></button>
@@ -683,12 +689,12 @@ unset($_SESSION['error']);
         <button type="button" popovertarget="help" popovertargetaction="hide">Close</button>
     </div>
     <dialog id="logout-dialog" aria-labelledby="logout-title">
-        <h2 id="logout-title">Log out?</h2>
-        <p>Unsaved changes will be lost.</p>
+        <h2 id="logout-title"><?= e('logout_title') ?></h2>
+        <p><?= e('unsaved_lost') ?></p>
         <form method="post" class="dialog-actions">
             <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
-            <button type="submit" formmethod="dialog" autofocus>Cancel</button>
-            <button type="submit" class="primary" name="action" value="logout">Log out</button>
+            <button type="submit" formmethod="dialog" autofocus><?= e('cancel') ?></button>
+            <button type="submit" class="primary" name="action" value="logout"><?= e('logout') ?></button>
         </form>
     </dialog>
     <dialog id="discard-dialog" aria-labelledby="discard-title">
@@ -724,7 +730,7 @@ unset($_SESSION['error']);
     </dialog>
     <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', editableExtensions()) ?>">
         <h2 id="upload-title">Upload files</h2>
-        <p>To <b id="upload-target"></b></p>
+        <p>To <b id="upload-target" dir="ltr"></b></p>
         <label class="dropzone">
             <input type="file" id="upload-input" multiple>
             <b>Drop files here or click to browse</b>
@@ -740,13 +746,13 @@ unset($_SESSION['error']);
     </dialog>
     <dialog id="history-dialog" aria-labelledby="history-title">
         <h2 id="history-title">File history</h2>
-        <b id="history-path"></b>
+        <b id="history-path" dir="ltr"></b>
         <select id="history-list" aria-label="Revision"></select>
         <div class="history-labels">
             <span>Selected revision</span>
             <span>Current editor</span>
         </div>
-        <div id="history-diff"></div>
+        <div id="history-diff" dir="ltr"></div>
         <div class="dialog-actions">
             <span id="history-status" role="status"></span>
 
@@ -801,21 +807,23 @@ unset($_SESSION['error']);
             <?php endif; ?>
             <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
             <?php if ($passwordHash !== '') : ?>
-                <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required autofocus>
+                <input type="password" name="password" placeholder="<?= e('password') ?>" aria-label="<?= e('password') ?>" autocomplete="current-password" required autofocus>
                 <?php if (($config['PHEDITOR_TOTP_SECRET'] ?? '') !== '') : ?>
-                    <input type="text" name="code" placeholder="Authenticator or recovery code" aria-label="Authenticator or recovery code" autocomplete="one-time-code" required>
+                    <input type="text" name="code" placeholder="<?= e('totp_code') ?>" aria-label="<?= e('totp_code') ?>" autocomplete="one-time-code" required>
                 <?php endif; ?>
-                <button type="submit" class="primary" name="action" value="login">Log in</button>
+                <button type="submit" class="primary" name="action" value="login"><?= e('login') ?></button>
             <?php elseif ($setupCode !== '') : ?>
-                <p>Copy <b>PHEDITOR_SETUP_CODE</b> from <b><?= htmlspecialchars(basename($configFile)) ?></b> on your server.</p>
-                <input type="password" name="code" placeholder="Setup code" aria-label="Setup code" autocomplete="one-time-code" required autofocus>
-                <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
-                <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
-                <button type="submit" class="primary" name="action" value="setup">Set password</button>
+                <p><?= strtr(e('setup_hint'), ['{code}' => '<b>PHEDITOR_SETUP_CODE</b>', '{file}' => '<b>' . htmlspecialchars(basename($configFile)) . '</b>']) ?></p>
+                <input type="password" name="code" placeholder="<?= e('setup_code') ?>" aria-label="<?= e('setup_code') ?>" autocomplete="one-time-code" required autofocus>
+                <input type="password" name="password" placeholder="<?= e('new_password') ?>" aria-label="<?= e('new_password') ?>" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+                <input type="password" name="confirmation" placeholder="<?= e('confirm_password') ?>" aria-label="<?= e('confirm_password') ?>" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+                <button type="submit" class="primary" name="action" value="setup"><?= e('set_password') ?></button>
             <?php else : ?>
-                <p>The config file cannot be written. Make this folder writable for PHP and reload the page.</p>
+                <p><?= e('not_writable') ?></p>
             <?php endif; ?>
         </form>
+        <?= languagePicker($languages, $language) ?>
+
         <button type="button" class="ghost" id="theme-toggle">◐</button>
     </main>
 <?php endif; ?>

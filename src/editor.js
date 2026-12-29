@@ -275,6 +275,10 @@ element('theme-toggle').addEventListener('click', () => {
         localStorage.setItem(themeKey, themeMode);
     } catch {}
 });
+element('locale')?.addEventListener('change', ({ target }) => {
+    document.cookie = `pheditor_lang=${target.value}; max-age=31536000; SameSite=Strict`;
+    location.reload();
+});
 
 darkScheme.addEventListener('change', applyTheme);
 

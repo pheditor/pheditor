@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { watch } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -31,8 +31,11 @@ async function build() {
     const asset = (extension) => outputFiles.find((file) => file.path.endsWith(extension)).text.trimEnd();
     const reloadScript = dev ? `\nnew EventSource('${reloadUrl}').onmessage = () => location.reload();` : '';
 
-    const sources = await Promise.all(['src/security.php', 'src/files.php', 'src/terminal.php'].map((file) => readFile(file, 'utf8')));
-    const backend = sources.map((source) => source.replace(/^<\?php\s+declare\(strict_types=1\);\s*/, '').trimEnd()).join('\n\n');
+    const sources = await Promise.all(['src/security.php', 'src/files.php', 'src/terminal.php', 'src/i18n.php'].map((file) => readFile(file, 'utf8')));
+    const names = (await readdir('src/lang')).filter((name) => name.endsWith('.json')).sort();
+    const languages = Object.fromEntries(await Promise.all(names.map(async (name) => [name.slice(0, -5), JSON.parse(await readFile(`src/lang/${name}`, 'utf8'))])));
+    const bundled = `const PHEDITOR_LANGUAGES = <<<'PHEDITOR_ASSET'\n${JSON.stringify(languages)}\nPHEDITOR_ASSET;`;
+    const backend = [bundled, ...sources.map((source) => source.replace(/^<\?php\s+declare\(strict_types=1\);\s*/, '').trimEnd())].join('\n\n');
 
     let output = (await readFile('src/index.php', 'utf8'))
         .replace('/* __PHEDITOR_FILES__ */', () => backend)
