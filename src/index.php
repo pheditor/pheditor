@@ -240,27 +240,27 @@ function changePassword(string $configFile, string $passwordHash, string $attemp
 
     if (getenv('PHEDITOR_PASSWORD_HASH') !== false) {
 
-        return ['error' => 'The password is set by an environment variable.'];
+        return ['error' => t('password_env')];
     }
 
     if (!allowLoginAttempt($attemptsFile)) {
-        return ['error' => 'Too many attempts. Try again in 15 minutes.'];
+        return ['error' => t('too_many_attempts')];
     }
 
     if (!is_string($current) || !password_verify($current, $passwordHash)) {
-        return ['error' => 'The current password is not correct.'];
+        return ['error' => t('current_password_wrong')];
     }
 
     unlink($attemptsFile);
 
     if (!is_string($password) || strlen($password) < PHEDITOR_MIN_PASSWORD) {
-        return ['error' => 'The password must be at least ' . PHEDITOR_MIN_PASSWORD . ' characters.'];
+        return ['error' => t('password_min', ['min' => PHEDITOR_MIN_PASSWORD])];
     }
 
     $newHash = password_hash($password, PASSWORD_DEFAULT);
 
     if (!writeConfig($configFile, ['PHEDITOR_PASSWORD_HASH' => $newHash])) {
-        return ['error' => 'Unable to write the config file.'];
+        return ['error' => t('config_write_failed')];
     }
 
     session_regenerate_id(true);
@@ -303,7 +303,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
     }
 
     if (!allowLoginAttempt($attemptsFile)) {
-        return ['error' => 'Too many attempts. Try again in 15 minutes.'];
+        return ['error' => t('too_many_attempts')];
     }
 
     $code = is_string($input['code'] ?? null) ? trim($input['code']) : '';
@@ -312,7 +312,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
         $pending = $_SESSION['totp_pending'] ?? '';
 
         if ($secret !== '' || verifyTotp($pending, $code) === null) {
-            return ['error' => 'The code is not correct.'];
+            return ['error' => t('code_wrong')];
         }
 
         $recovery = array_map(fn (): string => bin2hex(random_bytes(5)), range(1, 8));
@@ -323,7 +323,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
         ];
 
         if (!writeConfig($configFile, $changes)) {
-            return ['error' => 'Unable to write the config file.'];
+            return ['error' => t('config_write_failed')];
         }
 
 
@@ -335,7 +335,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
     }
 
     if (!is_string($input['password'] ?? null) || !password_verify($input['password'], $passwordHash)) {
-        return ['error' => 'The current password is not correct.'];
+        return ['error' => t('current_password_wrong')];
     }
 
     if ($step === 'start' && $secret === '') {
@@ -349,7 +349,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
 
     if ($step === 'disable' && checkSecondFactor($configFile, $config, $code)) {
         if (!writeConfig($configFile, ['PHEDITOR_TOTP_SECRET' => null, 'PHEDITOR_TOTP_STEP' => null, 'PHEDITOR_TOTP_RECOVERY' => null])) {
-            return ['error' => 'Unable to write the config file.'];
+            return ['error' => t('config_write_failed')];
         }
 
         $_SESSION['auth'] = hash('sha256', $passwordHash);
@@ -358,7 +358,7 @@ function manageTwoFactor(string $configFile, array $config, string $attemptsFile
         return ['disabled' => true];
     }
 
-    return ['error' => 'The code is not correct.'];
+    return ['error' => t('code_wrong')];
 
 }
 /* __PHEDITOR_FILES__ */
@@ -402,14 +402,14 @@ $allowedIps = array_filter(array_map('trim', explode(',', $config['PHEDITOR_ALLO
 
 if ($allowedIps !== [] && !isAllowedIp($ip, $allowedIps)) {
     http_response_code(403);
-    exit('Your IP address is not allowed to access this page.');
+    exit(t('ip_denied'));
 }
 $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
 
 if (!$secure && !in_array($ip, ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true) && ($config['PHEDITOR_ALLOW_HTTP'] ?? '') !== '1') {
     http_response_code(403);
-    exit('HTTPS is required. Set PHEDITOR_ALLOW_HTTP=1 in the config file to allow plain HTTP.');
+    exit(t('https_required'));
 }
 
 ini_set('session.use_strict_mode', '1');
@@ -454,7 +454,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
 
     if (!$authenticated || !hash_equals($_SESSION['token'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
         http_response_code(401);
-        exit(json_encode(['error' => 'Your session has expired. Reload the page.']));
+        exit(json_encode(['error' => t('session_expired')]));
     }
 
     $input = json_decode((string) file_get_contents('php://input'), true);
@@ -463,7 +463,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
         $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
 
         if (!in_array('changepassword', $permissions, true)) {
-            exit(json_encode(['error' => 'Permission denied.']));
+            exit(json_encode(['error' => t('permission_denied')]));
         }
 
 
@@ -485,7 +485,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
         $root = realpath($config['PHEDITOR_ROOT'] ?? __DIR__);
 
         if ($root === false || !is_array($input)) {
-            throw new RuntimeException('Invalid request or root folder.');
+            throw new RuntimeException(t('invalid_root'));
         }
 
         exit(json_encode(handleFileRequest([
@@ -511,15 +511,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
 
     if (!is_string($token) || !hash_equals($_SESSION['token'], $token)) {
-        $error = 'The page expired. Please try again.';
+        $error = t('page_expired');
     } elseif ($action === 'logout') {
         $_SESSION = [];
         session_destroy();
         redirectToSelf();
     } elseif (!in_array($action, ['login', 'setup'], true)) {
-        $error = 'Unknown action.';
+        $error = t('unknown_action');
     } elseif (!allowLoginAttempt($attemptsFile) || !allowLoginAttempt(sys_get_temp_dir() . '/pheditor-total-' . hash('sha256', __FILE__), PHEDITOR_MAX_TOTAL_ATTEMPTS)) {
-        $error = 'Too many attempts. Try again in 15 minutes.';
+        $error = t('too_many_attempts');
     } elseif ($action === 'login' && $passwordHash !== '') {
         $secret = $config['PHEDITOR_TOTP_SECRET'] ?? '';
         $code = is_string($_POST['code'] ?? null) ? $_POST['code'] : '';
@@ -531,17 +531,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         logActivity($data, 'login-failed', $ip);
-        $error = $secret === '' ? 'The password is not correct.' : 'The password or code is not correct.';
+        $error = t($secret === '' ? 'password_wrong' : 'password_or_code_wrong');
     } elseif ($action === 'setup' && $passwordHash === '' && $setupCode !== '') {
         $code = $_POST['code'] ?? '';
 
         if (!is_string($code) || !hash_equals($setupCode, trim($code))) {
 
-            $error = 'The setup code is not correct.';
+            $error = t('setup_code_wrong');
         } elseif (strlen($password) < PHEDITOR_MIN_PASSWORD) {
-            $error = 'The password must be at least ' . PHEDITOR_MIN_PASSWORD . ' characters.';
+            $error = t('password_min', ['min' => PHEDITOR_MIN_PASSWORD]);
         } elseif ($password !== ($_POST['confirmation'] ?? '')) {
-            $error = 'The passwords do not match.';
+            $error = t('passwords_mismatch');
         } else {
             $newHash = password_hash($password, PASSWORD_DEFAULT);
 
@@ -550,7 +550,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 logIn($newHash . ($config['PHEDITOR_TOTP_SECRET'] ?? ''));
             }
 
-            $error = 'Unable to write the config file.';
+            $error = t('config_write_failed');
         }
     }
     $_SESSION['error'] = $error;
@@ -573,7 +573,7 @@ unset($_SESSION['error']);
 <?php if ($authenticated) : ?>
     <?php $hidden = fn (string ...$any): string => array_intersect($any, $permissions) === [] ? 'hidden' : ''; ?>
     <header class="topbar">
-        <button type="button" class="ghost" id="sidebar-toggle" title="<?= e('toggle_sidebar') ?>" aria-controls="sidebar">☰</button>
+        <button type="button" class="ghost" id="sidebar-toggle" title="<?= e('toggle_sidebar_label') ?>" aria-controls="sidebar">☰</button>
         <h1 title="Pheditor <?= PHEDITOR_VERSION ?>">Pheditor</h1>
         <button type="button" class="ghost" popovertarget="file-menu"><?= e('file') ?> ▾</button>
         <div class="actions">
@@ -615,28 +615,28 @@ unset($_SESSION['error']);
     <main class="workspace" data-token="<?= $_SESSION['token'] ?>">
         <aside class="sidebar" id="sidebar">
             <input type="search" id="search" placeholder="<?= e('filter') ?>" aria-label="<?= e('filter') ?>" dir="auto">
-            <nav class="files" aria-label="Files" dir="ltr">
+            <nav class="files" aria-label="<?= e('files') ?>" dir="ltr">
                 <button type="button" class="ghost folder" id="root">/</button>
                 <ul id="tree"></ul>
-                <button type="button" class="ghost refresh" id="refresh" title="Refresh">↻</button>
+                <button type="button" class="ghost refresh" id="refresh" title="<?= e('refresh') ?>">↻</button>
             </nav>
-            <section class="find" id="find-panel" aria-label="Search in files" hidden>
+            <section class="find" id="find-panel" aria-label="<?= e('search_files') ?>" hidden>
                 <div class="find-head">
                     <b><?= e('search') ?></b>
-                    <button type="button" class="ghost" id="find-close" title="Back to explorer (Esc)">×</button>
+                    <button type="button" class="ghost" id="find-close" title="<?= e('back_to_explorer') ?>">×</button>
                 </div>
                 <form id="find-form">
                     <input type="search" id="find-query" placeholder="<?= e('search') ?>" aria-label="<?= e('search') ?>" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
                     <div class="find-options">
-                        <button type="button" class="ghost" data-option="case" aria-pressed="false" title="Match case">Aa</button>
+                        <button type="button" class="ghost" data-option="case" aria-pressed="false" title="<?= e('match_case') ?>">Aa</button>
 
-                        <button type="button" class="ghost" data-option="word" aria-pressed="false" title="Whole word">ab</button>
-                        <button type="button" class="ghost" data-option="regex" aria-pressed="false" title="Regular expression">.*</button>
-                        <button type="submit">Find</button>
+                        <button type="button" class="ghost" data-option="word" aria-pressed="false" title="<?= e('whole_word') ?>">ab</button>
+                        <button type="button" class="ghost" data-option="regex" aria-pressed="false" title="<?= e('regex') ?>">.*</button>
+                        <button type="submit"><?= e('find') ?></button>
                     </div>
                     <div class="find-replace" id="find-replace" <?= $hidden('editfile') ?>>
-                        <input type="text" id="find-replacement" placeholder="Replace" aria-label="Replace" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
-                        <button type="button" id="find-apply" disabled>Replace selected</button>
+                        <input type="text" id="find-replacement" placeholder="<?= e('replace') ?>" aria-label="<?= e('replace') ?>" dir="auto" maxlength="500" autocomplete="off" autocapitalize="off" spellcheck="false">
+                        <button type="button" id="find-apply" disabled><?= e('replace_selected') ?></button>
                     </div>
                 </form>
                 <p id="find-status" role="status"></p>
@@ -645,48 +645,48 @@ unset($_SESSION['error']);
         </aside>
 
         <div class="content">
-            <div class="tabs" id="tabs" role="tablist" aria-label="Open files" dir="ltr"></div>
+            <div class="tabs" id="tabs" role="tablist" aria-label="<?= e('open_files') ?>" dir="ltr"></div>
             <div id="editor" dir="ltr"></div>
             <section class="terminal" id="terminal" aria-label="<?= e('terminal') ?>" dir="ltr" hidden>
                 <pre id="terminal-output" role="log"></pre>
                 <label class="prompt">
 
                     <span id="terminal-cwd">/ $</span>
-                    <input type="text" id="terminal-input" aria-label="Terminal command" placeholder="Type help" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <input type="text" id="terminal-input" aria-label="<?= e('terminal_command') ?>" placeholder="<?= e('terminal_placeholder') ?>" autocomplete="off" autocapitalize="off" spellcheck="false">
                 </label>
             </section>
             <footer class="statusbar">
                 <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false" <?= $hidden('terminal') ?>>&gt;_ <?= e('terminal') ?></button>
                 <span id="path" dir="ltr">/</span>
                 <span class="end" id="cursor"></span>
-                <button type="button" class="ghost" id="lint-toggle" title="Show syntax errors"></button>
-                <button type="button" class="ghost" id="indent-toggle" popovertarget="indent-menu" title="Indentation"></button>
-                <select id="encoding" aria-label="File encoding" title="File encoding" disabled>
+                <button type="button" class="ghost" id="lint-toggle" title="<?= e('show_errors') ?>"></button>
+                <button type="button" class="ghost" id="indent-toggle" popovertarget="indent-menu" title="<?= e('indentation') ?>"></button>
+                <select id="encoding" aria-label="<?= e('encoding') ?>" title="<?= e('encoding') ?>" disabled>
                     <option value="utf8">UTF-8</option>
-                    <option value="utf8bom">UTF-8 with BOM</option>
+                    <option value="utf8bom"><?= e('utf8bom') ?></option>
                     <option value="windows1256">Windows-1256</option>
                 </select>
-                <span id="language">Text</span>
+                <span id="language"><?= e('text') ?></span>
             </footer>
         </div>
     </main>
     <div id="indent-menu" popover>
-        <button type="button" data-indent="spaces">Indent Using Spaces</button>
-        <button type="button" data-indent="tabs">Indent Using Tabs</button>
-        <div class="indent-sizes" role="group" aria-label="Indent size">
+        <button type="button" data-indent="spaces"><?= e('indent_spaces') ?></button>
+        <button type="button" data-indent="tabs"><?= e('indent_tabs') ?></button>
+        <div class="indent-sizes" role="group" aria-label="<?= e('indent_size') ?>">
             <?php foreach (range(1, 8) as $size) : ?>
                 <button type="button" data-size="<?= $size ?>"><?= $size ?></button>
             <?php endforeach; ?>
         </div>
         <hr>
-        <button type="button" data-convert="spaces">Convert Indentation to Spaces</button>
-        <button type="button" data-convert="tabs">Convert Indentation to Tabs</button>
+        <button type="button" data-convert="spaces"><?= e('convert_spaces') ?></button>
+        <button type="button" data-convert="tabs"><?= e('convert_tabs') ?></button>
     </div>
 
     <div id="help" popover>
-        <h2>Keyboard shortcuts</h2>
+        <h2><?= e('shortcuts') ?></h2>
         <dl id="shortcut-list"></dl>
-        <button type="button" popovertarget="help" popovertargetaction="hide">Close</button>
+        <button type="button" popovertarget="help" popovertargetaction="hide"><?= e('close') ?></button>
     </div>
     <dialog id="logout-dialog" aria-labelledby="logout-title">
         <h2 id="logout-title"><?= e('logout_title') ?></h2>
@@ -698,22 +698,23 @@ unset($_SESSION['error']);
         </form>
     </dialog>
     <dialog id="discard-dialog" aria-labelledby="discard-title">
-        <h2 id="discard-title">Discard changes?</h2>
-        <p>This file has unsaved changes.</p>
+        <h2 id="discard-title"><?= e('discard_title') ?></h2>
+        <p><?= e('unsaved_file') ?></p>
         <form method="dialog" class="dialog-actions">
-            <button value="keep" autofocus>Keep editing</button>
-            <button value="discard" class="primary">Discard</button>
+            <button value="keep" autofocus><?= e('keep_editing') ?></button>
+            <button value="discard" class="primary"><?= e('discard') ?></button>
         </form>
     </dialog>
     <dialog id="password-dialog" aria-labelledby="password-title">
-        <h2 id="password-title">Change password</h2>
+        <h2 id="password-title"><?= e('change_password') ?></h2>
         <form method="dialog">
-            <input type="password" name="current" placeholder="Current password" aria-label="Current password" autocomplete="current-password" required>
-            <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
-            <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+            <input type="password" name="current" placeholder="<?= e('current_password') ?>" aria-label="<?= e('current_password') ?>" autocomplete="current-password" required>
+            <input type="password" name="password" placeholder="<?= e('new_password') ?>" aria-label="<?= e('new_password') ?>" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+
+            <input type="password" name="confirmation" placeholder="<?= e('confirm_password') ?>" aria-label="<?= e('confirm_password') ?>" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
             <div class="dialog-actions">
-                <button type="button" data-close>Cancel</button>
-                <button value="change" class="primary">Change</button>
+                <button type="button" data-close><?= e('cancel') ?></button>
+                <button value="change" class="primary"><?= e('change') ?></button>
             </div>
         </form>
     </dialog>
@@ -723,75 +724,76 @@ unset($_SESSION['error']);
             <p id="ask-message"></p>
             <input type="text" id="ask-input" aria-labelledby="ask-title" autocomplete="off" spellcheck="false" required>
             <div class="dialog-actions">
-                <button type="button" data-close>Cancel</button>
+                <button type="button" data-close><?= e('cancel') ?></button>
                 <button value="ok" class="primary" id="ask-accept"></button>
             </div>
         </form>
     </dialog>
     <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', editableExtensions()) ?>">
-        <h2 id="upload-title">Upload files</h2>
-        <p>To <b id="upload-target" dir="ltr"></b></p>
+        <h2 id="upload-title"><?= e('upload_files') ?></h2>
+        <p><?= e('upload_to') ?> <b id="upload-target" dir="ltr"></b></p>
         <label class="dropzone">
             <input type="file" id="upload-input" multiple>
-            <b>Drop files here or click to browse</b>
-            <small>Up to <?= PHEDITOR_MAX_FILE_BYTES / 1048576 ?> MB each</small>
+            <b><?= e('drop_files') ?></b>
+            <small><?= e('upload_limit', ['size' => PHEDITOR_MAX_FILE_BYTES / 1048576]) ?></small>
         </label>
         <ul id="upload-list"></ul>
-        <progress id="upload-total" value="0" aria-label="Total progress"></progress>
+        <progress id="upload-total" value="0" aria-label="<?= e('total_progress') ?>"></progress>
         <p id="upload-summary" role="status"></p>
         <div class="dialog-actions">
-            <button type="button" data-close>Close</button>
-            <button type="button" class="primary" id="upload-start">Upload</button>
+            <button type="button" data-close><?= e('close') ?></button>
+            <button type="button" class="primary" id="upload-start"><?= e('upload') ?></button>
         </div>
     </dialog>
     <dialog id="history-dialog" aria-labelledby="history-title">
-        <h2 id="history-title">File history</h2>
+        <h2 id="history-title"><?= e('file_history') ?></h2>
         <b id="history-path" dir="ltr"></b>
-        <select id="history-list" aria-label="Revision"></select>
+        <select id="history-list" aria-label="<?= e('revision') ?>"></select>
         <div class="history-labels">
-            <span>Selected revision</span>
-            <span>Current editor</span>
+            <span><?= e('selected_revision') ?></span>
+
+            <span><?= e('current_editor') ?></span>
         </div>
         <div id="history-diff" dir="ltr"></div>
         <div class="dialog-actions">
             <span id="history-status" role="status"></span>
 
-            <button type="button" data-close>Close</button>
-            <button type="button" class="primary" id="history-restore" disabled>Restore</button>
+            <button type="button" data-close><?= e('close') ?></button>
+            <button type="button" class="primary" id="history-restore" disabled><?= e('restore') ?></button>
         </div>
     </dialog>
-    <dialog id="quick-dialog" aria-label="Go to file">
-        <input type="text" id="quick-input" role="combobox" aria-label="File name" aria-expanded="true" aria-controls="quick-list" placeholder="Search files by name" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <dialog id="quick-dialog" aria-label="<?= e('goto_file') ?>">
+        <input type="text" id="quick-input" role="combobox" aria-label="<?= e('file_name') ?>" aria-expanded="true" aria-controls="quick-list" placeholder="<?= e('search_by_name') ?>" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false">
         <ul id="quick-list" role="listbox"></ul>
         <p id="quick-status" role="status"></p>
     </dialog>
     <dialog id="trash-dialog" class="list-dialog" aria-labelledby="trash-title">
-        <h2 id="trash-title">Trash</h2>
+        <h2 id="trash-title"><?= e('trash') ?></h2>
         <p id="trash-status" role="status"></p>
         <ul id="trash-list"></ul>
         <div class="dialog-actions">
-            <button type="button" data-close>Close</button>
+            <button type="button" data-close><?= e('close') ?></button>
         </div>
     </dialog>
     <dialog id="activity-dialog" class="list-dialog" aria-labelledby="activity-title">
-        <h2 id="activity-title">Activity</h2>
+        <h2 id="activity-title"><?= e('activity') ?></h2>
         <ul id="activity-list"></ul>
         <div class="dialog-actions">
-            <button type="button" data-close>Close</button>
+            <button type="button" data-close><?= e('close') ?></button>
         </div>
     </dialog>
     <dialog id="tfa-dialog" aria-labelledby="tfa-title">
-        <h2 id="tfa-title">Two-factor authentication</h2>
+        <h2 id="tfa-title"><?= e('two_factor') ?></h2>
         <form id="tfa-form">
             <p id="tfa-message"></p>
 
-            <input type="password" id="tfa-password" placeholder="Current password" aria-label="Current password" autocomplete="current-password">
-            <img id="tfa-qr" alt="QR code for the authenticator app">
-            <code id="tfa-secret"></code>
-            <input type="text" id="tfa-code" placeholder="Code" aria-label="Code" autocomplete="one-time-code">
-            <pre id="tfa-recovery"></pre>
+            <input type="password" id="tfa-password" placeholder="<?= e('current_password') ?>" aria-label="<?= e('current_password') ?>" autocomplete="current-password">
+            <img id="tfa-qr" alt="<?= e('qr_alt') ?>">
+            <code id="tfa-secret" dir="ltr"></code>
+            <input type="text" id="tfa-code" placeholder="<?= e('code') ?>" aria-label="<?= e('code') ?>" autocomplete="one-time-code">
+            <pre id="tfa-recovery" dir="ltr"></pre>
             <div class="dialog-actions">
-                <button type="button" data-close>Close</button>
+                <button type="button" data-close><?= e('close') ?></button>
                 <button type="submit" class="primary" id="tfa-submit"></button>
             </div>
         </form>
@@ -828,6 +830,7 @@ unset($_SESSION['error']);
     </main>
 <?php endif; ?>
 
+    <script type="application/json" id="i18n"><?= json_encode(translations(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) ?></script>
     <script nonce="<?= $nonce ?>"><?= PHEDITOR_JS ?></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const element = (id) => document.getElementById(id);
 const resultLimit = 50;
 
@@ -102,7 +103,7 @@ export function setupQuickOpen({ request, notify, open }) {
             return item;
         }));
 
-        status.textContent = matches.length === 0 ? 'No matching files.' : (truncated ? 'Not all files are listed.' : '');
+        status.textContent = matches.length === 0 ? t('no_matching_files') : (truncated ? t('not_all_listed') : '');
         highlight();
     };
 
@@ -135,7 +136,7 @@ export function setupQuickOpen({ request, notify, open }) {
 
     return async () => {
         input.value = '';
-        status.textContent = 'Loading…';
+        status.textContent = t('loading');
         dialog.showModal();
 
         try {

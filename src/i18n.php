@@ -50,7 +50,9 @@ function e(string $key, array $params = []): string
  */
 function availableLanguages(): array
 {
-    return json_decode(PHEDITOR_LANGUAGES, true, 512, JSON_THROW_ON_ERROR);
+    $languages = json_decode(PHEDITOR_LANGUAGES, true, 512, JSON_THROW_ON_ERROR);
+
+    return ['en' => $languages['en']] + $languages;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { MergeView } from '@codemirror/merge';
+import { t } from './i18n.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -49,7 +50,7 @@ export function setupHistory({ view, request, notify, extensions }) {
             const identical = merge.a.state.doc.eq(view.state.doc);
 
             restore.disabled = identical;
-            element('history-status').textContent = identical ? 'Identical to the current content.' : '';
+            element('history-status').textContent = identical ? t('identical') : '';
         } catch (error) {
             notify(error.message, true);
 
@@ -60,7 +61,7 @@ export function setupHistory({ view, request, notify, extensions }) {
     restore.addEventListener('click', () => {
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } });
         dialog.close();
-        notify('Revision restored in the editor. Save to keep it.');
+        notify(t('revision_restored'));
     });
     dialog.addEventListener('close', clear);
 
@@ -69,14 +70,14 @@ export function setupHistory({ view, request, notify, extensions }) {
             const { revisions } = await request('revisions', { path: target });
 
             if (revisions.length === 0) {
-                notify('This file has no revisions yet.');
+                notify(t('no_revisions'));
 
                 return;
             }
 
             path = target;
             list.replaceChildren(...revisions.map(({ id, time, size }) => {
-                const label = `${new Date(time * 1000).toLocaleString()} (${Math.ceil(size / 1024)} KB)`;
+                const label = `${new Date(time * 1000).toLocaleString()} (${t('size_kb', { size: Math.ceil(size / 1024) })})`;
 
                 return new Option(label, id);
             }));

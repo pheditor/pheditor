@@ -6,6 +6,7 @@ const PHEDITOR_CONFIG_GUARD = '<?php exit; ?>';
 
 require __DIR__ . '/../src/security.php';
 require __DIR__ . '/../src/files.php';
+require __DIR__ . '/../src/i18n.php';
 
 /**
  * Stops the test run when a condition does not hold.

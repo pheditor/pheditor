@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const element = (id) => document.getElementById(id);
 
 /**
@@ -34,7 +35,7 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
         button.type = 'button';
         button.className = 'ghost';
         button.dir = 'auto';
-        button.title = `Line ${match.line}`;
+        button.title = t('line_title', { line: match.line });
         mark.textContent = match.match;
         button.append(match.before.trimStart().slice(-24), mark, match.after);
         button.addEventListener('click', () => reveal(path, match));
@@ -91,7 +92,7 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
 
         criteria = Object.fromEntries(toggles.map((toggle) => [toggle.dataset.option, toggle.ariaPressed === 'true']));
         criteria.query = query.value;
-        status.textContent = 'Searching…';
+        status.textContent = t('searching');
 
         try {
             const response = await request('search', criteria);
@@ -103,9 +104,9 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
             results = response.results;
 
             const total = results.reduce((sum, { matches }) => sum + matches.length, 0);
-            const summary = total ? `${total} matches in ${results.length} files.` : 'No results.';
+            const summary = total ? t('matches_summary', { total, files: results.length }) : t('no_results');
 
-            status.textContent = response.truncated ? `${summary} The search is incomplete, narrow it down.` : summary;
+            status.textContent = response.truncated ? `${summary} ${t('search_incomplete')}` : summary;
             render();
         } catch (error) {
             if (current === version) {
@@ -125,9 +126,9 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
 
         const text = replacement.value;
         const confirmed = await ask({
-            title: 'Replace in files?',
-            message: `Every match of "${criteria.query}" in ${chosen.length} file(s) will be replaced with "${text}".`,
-            accept: 'Replace',
+            title: t('replace_title'),
+            message: t('replace_message', { query: criteria.query, count: chosen.length, text }),
+            accept: t('replace'),
             destructive: true,
         });
 
@@ -141,11 +142,11 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
 
         busy = form.inert = list.inert = true;
         update();
-        status.textContent = 'Replacing…';
+        status.textContent = t('replacing');
 
         for (const { path, hash } of chosen) {
             if (tabs.dirty(path)) {
-                failed.push(`${path}: unsaved changes.`);
+                failed.push(t('unsaved_changes', { path }));
                 continue;
 
             }
@@ -163,7 +164,7 @@ export function setupSearch({ request, notify, ask, tabs, selection, reveal }) {
         busy = form.inert = list.inert = false;
         results = results.filter(({ path }) => !done.includes(path));
         render();
-        status.textContent = [`Replaced ${total} matches in ${done.length} files.`, ...failed].join('\n');
+        status.textContent = [t('replaced_summary', { total, files: done.length }), ...failed].join('\n');
     };
 
     const open = () => {

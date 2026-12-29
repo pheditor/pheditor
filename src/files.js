@@ -6,6 +6,7 @@ import { setupTabs } from './tabs.js';
 import { setupQuickOpen } from './quickopen.js';
 import { setupSearch } from './search.js';
 import { setupExtras } from './extras.js';
+import { t } from './i18n.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -37,7 +38,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
             body: JSON.stringify({ action, ...data }),
         });
-        const result = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
+        const result = await response.json().catch(() => ({ error: t('unexpected_response') }));
 
         if (!response.ok || result.error) {
             throw new Error(result.error);
@@ -239,9 +240,9 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
 
         if (action === 'delete') {
             const confirmed = await ask({
-                title: folder ? 'Delete folder?' : 'Delete file?',
+                title: t(folder ? 'delete_folder_title' : 'delete_file_title'),
                 message: path,
-                accept: 'Delete',
+                accept: t('delete'),
                 destructive: true,
             });
 
@@ -250,9 +251,9 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             }
         } else {
             const dialogs = {
-                create: { title: 'New file', accept: 'Create', value: 'new-file.php' },
-                mkdir: { title: 'New directory', accept: 'Create', value: 'new-dir' },
-                rename: { title: 'Rename', accept: 'Rename', value: path.split('/').pop() },
+                create: { title: t('new_file'), accept: t('create'), value: 'new-file.php' },
+                mkdir: { title: t('new_dir'), accept: t('create'), value: 'new-dir' },
+                rename: { title: t('rename'), accept: t('rename'), value: path.split('/').pop() },
             };
 
             data.name = await ask(dialogs[action]);
@@ -375,14 +376,14 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         const data = Object.fromEntries(new FormData(target.querySelector('form')));
 
         if (data.password !== data.confirmation) {
-            notify('The passwords do not match.', true);
+            notify(t('passwords_mismatch'), true);
 
             return;
         }
 
         try {
             await request('password', data);
-            notify('Password changed.');
+            notify(t('password_changed'));
         } catch (error) {
             notify(error.message, true);
 

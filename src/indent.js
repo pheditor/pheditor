@@ -1,5 +1,6 @@
 import { indentUnit } from '@codemirror/language';
 import { Compartment, EditorState } from '@codemirror/state';
+import { t } from './i18n.js';
 
 const compartment = new Compartment();
 const element = (id) => document.getElementById(id);
@@ -71,7 +72,7 @@ export function showIndent(state) {
     const tabs = usesTabs(state);
     const toggle = element('indent-toggle');
 
-    toggle.textContent = `${tabs ? 'Tab Size' : 'Spaces'}: ${state.tabSize}`;
+    toggle.textContent = t(tabs ? 'tab_size_status' : 'spaces_status', { size: state.tabSize });
     toggle.disabled = state.readOnly;
 
     element('indent-menu').querySelectorAll('[data-indent]').forEach((button) => {

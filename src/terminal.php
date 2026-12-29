@@ -34,7 +34,7 @@ function terminalCommandList(string $value): array
 function tokenizeCommand(string $line): array
 {
     if (strlen($line) > 2000 || str_contains($line, "\0") || preg_match('/^(?:"[^"]*"|\'[^\']*\'|[^"\'])*+$/D', $line) !== 1) {
-        throw new RuntimeException('Invalid command syntax.');
+        throw new RuntimeException(t('invalid_command'));
     }
 
     preg_match_all('/(?:"[^"]*"|\'[^\']*\'|[^\s"\'])+/', $line, $matches);
@@ -75,7 +75,7 @@ function terminalTarget(array $settings, string $cwd, string $command, string $a
     $path = resolvePath($settings, $relative);
 
     if ($path === null || (!is_dir($path) && !isEditable($path))) {
-        throw new RuntimeException("{$command}: {$argument}: Not found.");
+        throw new RuntimeException(t('term_not_found', ['command' => $command, 'argument' => $argument]));
     }
 
     return [$relative, $path];
@@ -90,7 +90,7 @@ function limitOutput(string $output): string
         return rtrim($output, "\r\n");
     }
 
-    return substr($output, 0, PHEDITOR_TERMINAL_OUTPUT_BYTES) . "\n[output truncated]";
+    return substr($output, 0, PHEDITOR_TERMINAL_OUTPUT_BYTES) . "\n" . t('output_truncated');
 }
 
 /**
@@ -98,10 +98,10 @@ function limitOutput(string $output): string
  */
 function terminalHelp(array $settings): string
 {
-    $lines = ['Built-in commands:', ...array_map(fn (string $usage): string => "  {$usage}", PHEDITOR_TERMINAL_HELP)];
+    $lines = [t('builtin_commands'), ...array_map(fn (string $usage): string => "  {$usage}", PHEDITOR_TERMINAL_HELP)];
 
     if ($settings['commands'] !== []) {
-        $lines = [...$lines, '', 'Extra commands:', ...array_map(fn (array $parts): string => '  ' . implode(' ', $parts), $settings['commands'])];
+        $lines = [...$lines, '', t('extra_commands'), ...array_map(fn (array $parts): string => '  ' . implode(' ', $parts), $settings['commands'])];
     }
 
     return implode("\n", $lines);
@@ -115,7 +115,7 @@ function terminalHelp(array $settings): string
 function terminalList(array $settings, string $cwd, array $arguments): string
 {
     if (count($arguments) > 1) {
-        throw new RuntimeException('Usage: ls [path]');
+        throw new RuntimeException(t('usage', ['usage' => 'ls [path]']));
     }
 
     [$relative, $path] = terminalTarget($settings, $cwd, 'ls', $arguments[0] ?? '.');
@@ -136,7 +136,7 @@ function terminalList(array $settings, string $cwd, array $arguments): string
 function terminalCat(array $settings, string $cwd, array $arguments): string
 {
     if ($arguments === []) {
-        throw new RuntimeException('Usage: cat file...');
+        throw new RuntimeException(t('usage', ['usage' => 'cat file...']));
     }
 
     $output = '';
@@ -163,17 +163,17 @@ function terminalCat(array $settings, string $cwd, array $arguments): string
 function runExternalCommand(array $settings, array $tokens): string
 {
     if (!in_array($tokens, $settings['commands'], true)) {
-        throw new RuntimeException("{$tokens[0]}: command not allowed. Type \"help\" to see the commands.");
+        throw new RuntimeException(t('command_not_allowed', ['command' => $tokens[0]]));
     }
 
     if (!function_exists('proc_open')) {
-        throw new RuntimeException('Extra commands need proc_open, which is disabled on this server.');
+        throw new RuntimeException(t('proc_open_disabled'));
     }
 
     $buffer = tmpfile();
 
     if ($buffer === false) {
-        throw new RuntimeException('Unable to create a temporary file.');
+        throw new RuntimeException(t('temp_failed'));
     }
 
     $environment = [
@@ -194,7 +194,7 @@ function runExternalCommand(array $settings, array $tokens): string
 
 
     if (!is_resource($process)) {
-        throw new RuntimeException("{$tokens[0]}: unable to run.");
+        throw new RuntimeException(t('run_failed', ['command' => $tokens[0]]));
     }
 
     fclose($pipes[0]);
@@ -221,10 +221,10 @@ function runExternalCommand(array $settings, array $tokens): string
     $output = limitOutput((string) preg_replace('/\e\[[\d;?]*[A-Za-z]/', '', $output));
 
     if ($stopped) {
-        return ltrim("{$output}\n[stopped: time or output limit reached]");
+        return ltrim("{$output}\n" . t('command_stopped'));
     }
 
-    return $status['exitcode'] === 0 ? $output : ltrim("{$output}\n[exit code {$status['exitcode']}]");
+    return $status['exitcode'] === 0 ? $output : ltrim("{$output}\n" . t('exit_code', ['code' => $status['exitcode']]));
 
 }
 
@@ -263,7 +263,7 @@ function runTerminal(array $settings, array $input): array
         [$relative, $path] = terminalTarget($settings, $cwd, 'cd', $arguments[0] ?? '/');
 
         if (!is_dir($path)) {
-            throw new RuntimeException("cd: {$arguments[0]}: Not a folder.");
+            throw new RuntimeException(t('term_not_folder', ['argument' => $arguments[0]]));
         }
 
         return ['output' => '', 'cwd' => $relative];

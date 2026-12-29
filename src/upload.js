@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const element = (id) => document.getElementById(id);
 
 /**
@@ -28,10 +29,10 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
         const done = valid.filter((item) => item.done).length;
 
         element('upload-total').value = total ? sent / total : 0;
-        element('upload-summary').textContent = items.length ? `${done} of ${valid.length} uploaded` : '';
+        element('upload-summary').textContent = items.length ? t('upload_progress', { done, total: valid.length }) : '';
 
         element('upload-start').disabled = running || done === valid.length;
-        dialog.querySelector('[data-close]').textContent = running ? 'Cancel' : 'Close';
+        dialog.querySelector('[data-close]').textContent = t(running ? 'cancel' : 'close');
         input.disabled = running;
     };
 
@@ -55,9 +56,9 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
             element('upload-list').append(row);
             items.push(item);
 
-            const size = `${Math.ceil(file.size / 1024)} KB`;
+            const size = t('size_kb', { size: Math.ceil(file.size / 1024) });
 
-            setStatus(item, invalid ? (allowed ? 'Too large' : 'Type not allowed') : size, invalid);
+            setStatus(item, invalid ? t(allowed ? 'too_large' : 'type_not_allowed') : size, invalid);
         }
 
         update();
@@ -68,7 +69,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
         const reader = new FileReader();
 
         reader.onload = () => resolve(reader.result.split(',')[1] ?? '');
-        reader.onerror = () => reject(new Error('Unable to read the file.'));
+        reader.onerror = () => reject(new Error(t('read_failed')));
         reader.readAsDataURL(blob);
     });
 
@@ -82,7 +83,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
         xhr.upload.onprogress = ({ loaded, total, lengthComputable }) => {
             if (lengthComputable) {
                 item.bar.value = loaded / total;
-                setStatus(item, loaded < total ? `${Math.round((loaded / total) * 100)}%` : 'Saving…');
+                setStatus(item, loaded < total ? `${Math.round((loaded / total) * 100)}%` : t('saving'));
                 update();
             }
         };
@@ -90,11 +91,11 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
             if (xhr.status === 200 && xhr.response && !xhr.response.error) {
                 resolve();
             } else {
-                reject(new Error(xhr.response?.error ?? 'Unexpected server response.'));
+                reject(new Error(xhr.response?.error ?? t('unexpected_response')));
             }
         };
-        xhr.onerror = () => reject(new Error('Network error.'));
-        xhr.onabort = () => reject(new Error('Cancelled.'));
+        xhr.onerror = () => reject(new Error(t('network_error')));
+        xhr.onabort = () => reject(new Error(t('cancelled')));
 
         xhr.send(JSON.stringify({ action: 'upload', path, name: item.file.name, content }));
     });
@@ -120,7 +121,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
                 item.done = true;
                 item.bar.value = 1;
                 uploaded += 1;
-                setStatus(item, 'Uploaded');
+                setStatus(item, t('uploaded'));
             } catch (error) {
                 item.bar.value = 0;
                 setStatus(item, error.message, true);
@@ -141,7 +142,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
 
         if (uploaded) {
             onUploaded(target);
-            notify(`${uploaded} file(s) uploaded.`);
+            notify(t('files_uploaded', { count: uploaded }));
         }
     };
 

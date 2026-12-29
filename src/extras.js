@@ -1,4 +1,5 @@
 import qrcode from 'qrcode-generator';
+import { t } from './i18n.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -60,9 +61,9 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
         const move = action === 'move';
         const suggestion = folder ? `${path}-copy` : path.replace(/(\.[^./]*)?$/, '-copy$1');
         const target = await ask({
-            title: move ? 'Move' : 'Copy',
-            accept: move ? 'Move' : 'Copy',
-            message: 'New path, relative to the root',
+            title: t(move ? 'move' : 'copy'),
+            accept: t(move ? 'move' : 'copy'),
+            message: t('new_path'),
             value: move ? path : suggestion,
         });
 
@@ -85,17 +86,18 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
     const showTrash = async () => {
         const { entries } = await request('trash', {});
 
-        element('trash-status').textContent = entries.length ? '' : 'The trash is empty.';
+        element('trash-status').textContent = entries.length ? '' : t('trash_empty');
         element('trash-list').replaceChildren(...entries.map(({ id, path, time }) => row(
             `/${path} (${formatTime(time)})`,
-            button('Restore', async () => {
+            button(t('restore'), async () => {
                 await request('restore', { id });
-                notify('File restored.');
+                notify(t('file_restored'));
                 onChanged(false);
+
                 await showTrash();
             }),
-            button('Delete forever', async () => {
-                if (await ask({ title: 'Delete forever?', message: path, accept: 'Delete', destructive: true })) {
+            button(t('delete_forever'), async () => {
+                if (await ask({ title: t('delete_forever_title'), message: path, accept: t('delete'), destructive: true })) {
                     await request('purge', { id });
                     await showTrash();
                 }
@@ -112,7 +114,7 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
 
         element('activity-list').replaceChildren(...entries.map(({ time, event, detail, ip }) => (
 
-            row(`${formatTime(time)} · ${event} · ${detail} · ${ip}`)
+            row(`${formatTime(time)} · ${t(`event_${event}`)} · ${detail} · ${ip}`)
         )));
         element('activity-dialog').showModal();
     };
@@ -136,9 +138,9 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
         element('tfa-form').reset();
 
         if (enabled) {
-            showStep('disable', 'Enabled. Enter your password and a code to disable it.', 'Disable');
+            showStep('disable', t('tfa_enabled_hint'), t('disable'));
         } else {
-            showStep('start', 'Protect your account with an authenticator app.', 'Continue');
+            showStep('start', t('tfa_start_hint'), t('continue'));
         }
 
         element('tfa-dialog').showModal();
@@ -157,13 +159,13 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
             qr.make();
             element('tfa-qr').src = qr.createDataURL(4);
             element('tfa-secret').textContent = result.secret;
-            showStep('confirm', 'Scan the code or type the key, then enter the code of the app.', 'Enable');
+            showStep('confirm', t('tfa_scan_hint'), t('enable'));
         } else if (step === 'confirm') {
             element('tfa-recovery').textContent = result.recovery.join('\n');
-            showStep('done', 'Enabled. Store these recovery codes now; they are shown only once.');
+            showStep('done', t('tfa_done'));
         } else {
             element('tfa-dialog').close();
-            notify('Two-factor authentication disabled.');
+            notify(t('tfa_disabled'));
         }
     };
 

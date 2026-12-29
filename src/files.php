@@ -81,7 +81,7 @@ function listDirectory(array $settings, string $relative): array
     $directory = resolvePath($settings, $relative);
 
     if ($directory === null || !is_dir($directory)) {
-        throw new RuntimeException('Folder not found.');
+        throw new RuntimeException(t('folder_not_found'));
     }
 
     $entries = [];
@@ -152,7 +152,7 @@ function editablePath(array $settings, string $relative): string
     $path = resolvePath($settings, $relative);
 
     if ($path === null || !is_file($path) || !isEditable($path)) {
-        throw new RuntimeException('File not found or not editable.');
+        throw new RuntimeException(t('file_not_editable'));
     }
 
     return $path;
@@ -201,14 +201,14 @@ function encodeContent(string $text, mixed $encoding): string
 
     if ($encoding !== 'windows1256' || !function_exists('iconv')) {
 
-        throw new RuntimeException('This encoding is not supported.');
+        throw new RuntimeException(t('encoding_unsupported'));
     }
 
     $source = str_replace("\u{06CC}", "\u{064A}", $text);
     $encoded = @iconv('UTF-8', 'CP1256', $source);
 
     if ($encoded === false || iconv('CP1256', 'UTF-8', $encoded) !== $source) {
-        throw new RuntimeException('Some characters cannot be stored in Windows-1256.');
+        throw new RuntimeException(t('encoding_1256'));
     }
 
     return $encoded;
@@ -225,13 +225,13 @@ function readEditableFile(array $settings, string $relative, bool $force = false
     $path = editablePath($settings, $relative);
 
     if (filesize($path) > ($force ? PHEDITOR_MAX_FORCED_BYTES : PHEDITOR_MAX_FILE_BYTES)) {
-        throw new RuntimeException('The file is too large to edit.');
+        throw new RuntimeException(t('too_large_edit'));
     }
 
     $content = file_get_contents($path);
 
     if ($content === false || (!$force && isBinaryContent($content))) {
-        throw new RuntimeException('Only text files can be edited.');
+        throw new RuntimeException(t('text_only'));
     }
 
     return [$path, $content];
@@ -250,7 +250,7 @@ function openEditableFile(array $settings, string $relative, bool $force): array
 
     if ($size > PHEDITOR_MAX_FORCED_BYTES) {
 
-        throw new RuntimeException('The file is too large to edit.');
+        throw new RuntimeException(t('too_large_edit'));
     }
 
     if ($large && !$force) {
@@ -285,7 +285,7 @@ function searchPattern(array $input): string
     $query = $input['query'] ?? null;
 
     if (!is_string($query) || $query === '' || strlen($query) > PHEDITOR_SEARCH_MAX_QUERY || strpbrk($query, "\0\x01") !== false) {
-        throw new RuntimeException('Invalid search text.');
+        throw new RuntimeException(t('invalid_search'));
     }
 
     $body = empty($input['regex']) ? preg_quote($query) : $query;
@@ -298,7 +298,7 @@ function searchPattern(array $input): string
     $pattern = "\x01(*ANYCRLF){$body}\x01um" . (empty($input['case']) ? 'i' : '');
 
     if (@preg_match($pattern, '') !== 0) {
-        throw new RuntimeException('The pattern is invalid or matches empty text.');
+        throw new RuntimeException(t('invalid_pattern'));
     }
 
     return $pattern;
@@ -417,22 +417,22 @@ function saveFile(array $settings, string $path, string $current, string $conten
     requirePermission($settings, 'editfile');
 
     if ($hash !== hash('sha256', $current)) {
-        throw new RuntimeException('The file changed on the server. Copy your changes and re-open it.');
+        throw new RuntimeException(t('file_changed'));
     }
 
     if (strlen($content) > ($force ? PHEDITOR_MAX_FORCED_BYTES : PHEDITOR_MAX_FILE_BYTES)) {
-        throw new RuntimeException('The file would be too large.');
+        throw new RuntimeException(t('too_large_save'));
     }
 
     if (!is_writable($path)) {
-        throw new RuntimeException('The file is not writable.');
+        throw new RuntimeException(t('file_not_writable'));
     }
 
     if ($content !== $current) {
         backupFile($settings, $path, $current);
 
         if (!writeFileSafely($path, $content)) {
-            throw new RuntimeException('Unable to save the file.');
+            throw new RuntimeException(t('save_failed'));
         }
     }
 
@@ -453,7 +453,7 @@ function replaceInFile(array $settings, string $relative, array $input): array
     $replacement = $input['replacement'] ?? null;
 
     if (!is_string($replacement) || strlen($replacement) > PHEDITOR_SEARCH_MAX_QUERY) {
-        throw new RuntimeException('Invalid replacement text.');
+        throw new RuntimeException(t('invalid_replacement'));
     }
 
     [$file, $current] = readEditableFile($settings, $relative);
@@ -465,7 +465,7 @@ function replaceInFile(array $settings, string $relative, array $input): array
         : preg_replace($pattern, $replacement, $text, -1, $count);
 
     if ($content === null) {
-        throw new RuntimeException('The pattern is too complex for this file.');
+        throw new RuntimeException(t('pattern_complex'));
     }
 
     $content = encodeContent($content, $encoding);
@@ -508,13 +508,13 @@ function backupFile(array $settings, string $path, string $content): void
     $directory = revisionDirectory($settings, $path);
 
     if (!ensureDataDirectory($settings['data']) || (!is_dir($directory) && !mkdir($directory, 0750, true))) {
-        throw new RuntimeException('Unable to create the backup folder. Nothing was saved.');
+        throw new RuntimeException(t('backup_folder_failed'));
     }
 
     $revision = $directory . '/' . (new DateTime())->format('Ymd-His-u') . '.php';
 
     if (file_put_contents($revision, PHEDITOR_CONFIG_GUARD . "\n" . base64_encode($content), LOCK_EX) === false) {
-        throw new RuntimeException('Unable to write the backup. Nothing was saved.');
+        throw new RuntimeException(t('backup_failed'));
     }
 
 
@@ -547,7 +547,7 @@ function listRevisions(array $settings, string $path): array
 function readRevision(array $settings, string $path, mixed $id): string
 {
     if (!is_string($id) || preg_match('/^\d{8}-\d{6}-\d+$/D', $id) !== 1) {
-        throw new RuntimeException('Invalid revision.');
+        throw new RuntimeException(t('invalid_revision'));
     }
 
 
@@ -556,7 +556,7 @@ function readRevision(array $settings, string $path, mixed $id): string
     $content = $stored === false ? false : base64_decode(substr($stored, strlen(PHEDITOR_CONFIG_GUARD) + 1), true);
 
     if ($content === false) {
-        throw new RuntimeException('Revision not found.');
+        throw new RuntimeException(t('revision_not_found'));
     }
 
     return $content;
@@ -614,7 +614,7 @@ function readIgnoreRules(string $root): array
     $lines = is_readable($file) ? file($file, FILE_IGNORE_NEW_LINES) : false;
 
     if ($lines === false) {
-        throw new RuntimeException('Unable to read .pheditorignore.');
+        throw new RuntimeException(t('ignore_unreadable'));
     }
 
     $rules = [];
@@ -806,7 +806,7 @@ function isAllowedIp(string $ip, array $allowed): bool
 function requirePermission(array $settings, string $permission): void
 {
     if (!in_array($permission, $settings['permissions'], true)) {
-        throw new RuntimeException('Permission denied.');
+        throw new RuntimeException(t('permission_denied'));
     }
 }
 
@@ -827,11 +827,11 @@ function newPath(array $settings, string $parent, mixed $name, bool $folder, ?st
     $directory = resolvePath($settings, $parent);
 
     if ($directory === null || !is_dir($directory) || !is_writable($directory)) {
-        throw new RuntimeException('The folder is not writable.');
+        throw new RuntimeException(t('folder_not_writable'));
     }
 
     if (!is_string($name) || preg_match(PHEDITOR_NAME_PATTERN, $name) !== 1 || !isPortableName($name) || (!$folder && !isEditable($name))) {
-        throw new RuntimeException('This name is not allowed.');
+        throw new RuntimeException(t('name_not_allowed'));
     }
 
     $target = $directory . DIRECTORY_SEPARATOR . $name;
@@ -840,12 +840,12 @@ function newPath(array $settings, string $parent, mixed $name, bool $folder, ?st
         && file_exists($target) && fileinode($target) === fileinode($current);
 
     if (!$changesCase && (file_exists($target) || is_link($target))) {
-        throw new RuntimeException('That name already exists.');
+        throw new RuntimeException(t('name_exists'));
     }
 
     if (isIgnored($settings['ignore'], relativeToRoot($settings['root'], $target), $folder)) {
 
-        throw new RuntimeException('This name is not allowed.');
+        throw new RuntimeException(t('name_not_allowed'));
     }
     return $target;
 }
@@ -867,12 +867,12 @@ function createEntry(array $settings, string $action, string $parent, array $inp
         $content = is_string($input['content'] ?? null) ? base64_decode($input['content'], true) : false;
 
         if ($content === false || strlen($content) > PHEDITOR_MAX_FILE_BYTES) {
-            throw new RuntimeException('The upload is invalid or too large.');
+            throw new RuntimeException(t('upload_invalid'));
         }
     }
 
     if (!($action === 'mkdir' ? mkdir($target, 0755) : writeFileSafely($target, $content))) {
-        throw new RuntimeException('Unable to create it.');
+        throw new RuntimeException(t('create_failed'));
     }
 
     return ['done' => true];
@@ -888,7 +888,7 @@ function changeEntry(array $settings, string $action, string $relative, array $i
     $path = resolvePath($settings, $relative);
 
     if ($path === null || $path === $settings['root'] || is_link($settings['root'] . '/' . $relative)) {
-        throw new RuntimeException('This item cannot be changed.');
+        throw new RuntimeException(t('cannot_change'));
     }
 
     $folder = is_dir($path);
@@ -896,14 +896,14 @@ function changeEntry(array $settings, string $action, string $relative, array $i
     requirePermission($settings, $action . ($folder ? 'dir' : 'file'));
 
     if ((!$folder && !isEditable($path)) || !is_writable(dirname($path))) {
-        throw new RuntimeException('This item cannot be changed.');
+        throw new RuntimeException(t('cannot_change'));
     }
 
     if (containsProtected($settings, $path)) {
-        throw new RuntimeException('This folder contains protected files.');
+        throw new RuntimeException(t('has_protected'));
     }
     if ($action === 'rename' && $folder && containsIgnored($settings, $path)) {
-        throw new RuntimeException('This folder contains ignored files.');
+        throw new RuntimeException(t('has_ignored'));
     }
 
     if ($action === 'rename') {
@@ -916,7 +916,7 @@ function changeEntry(array $settings, string $action, string $relative, array $i
         }
     } elseif ($folder) {
         if (count(scandir($path) ?: []) > 2) {
-            throw new RuntimeException('The folder is not empty.');
+            throw new RuntimeException(t('folder_not_empty'));
         }
 
         $done = rmdir($path);
@@ -928,7 +928,7 @@ function changeEntry(array $settings, string $action, string $relative, array $i
     }
 
     if (!$done) {
-        throw new RuntimeException('The operation failed.');
+        throw new RuntimeException(t('operation_failed'));
     }
 
     return ['done' => true];
@@ -967,14 +967,14 @@ function trashFile(array $settings, string $path, string $content): void
     $directory = $settings['data'] . '/trash';
 
     if (!ensureDataDirectory($settings['data']) || (!is_dir($directory) && !mkdir($directory, 0750))) {
-        throw new RuntimeException('Unable to create the trash folder. Nothing was deleted.');
+        throw new RuntimeException(t('trash_folder_failed'));
     }
 
     $entry = $directory . '/' . (new DateTime())->format('Ymd-His-u') . '.php';
     $record = implode("\n", [PHEDITOR_CONFIG_GUARD, base64_encode(relativeToRoot($settings['root'], $path)), base64_encode($content)]);
 
     if (file_put_contents($entry, $record, LOCK_EX) === false) {
-        throw new RuntimeException('Unable to write to the trash. Nothing was deleted.');
+        throw new RuntimeException(t('trash_write_failed'));
     }
 
     $entries = revisionFiles($directory);
@@ -1027,7 +1027,7 @@ function trashEntry(array $settings, mixed $id): array
     $file = is_string($id) && preg_match('/^\d{8}-\d{6}-\d+$/D', $id) === 1 ? "{$settings['data']}/trash/{$id}.php" : '';
 
     if ($file === '' || !is_file($file)) {
-        throw new RuntimeException('This item is not in the trash.');
+        throw new RuntimeException(t('not_in_trash'));
     }
 
     $lines = file($file, FILE_IGNORE_NEW_LINES) ?: [];
@@ -1057,7 +1057,7 @@ function restoreFile(array $settings, mixed $id): array
             requirePermission($settings, 'newdir');
 
             if (!mkdir(newPath($settings, $parent, $folder, true), 0755)) {
-                throw new RuntimeException('Unable to create the folder.');
+                throw new RuntimeException(t('mkdir_failed'));
             }
         }
 
@@ -1067,7 +1067,7 @@ function restoreFile(array $settings, mixed $id): array
     $content = base64_decode($encoded, true);
 
     if ($content === false || !writeFileSafely(newPath($settings, $parent, $name, false), $content)) {
-        throw new RuntimeException('Unable to restore the file.');
+        throw new RuntimeException(t('restore_failed'));
     }
 
     unlink($file);
@@ -1082,7 +1082,7 @@ function restoreFile(array $settings, mixed $id): array
 function zipFolder(array $settings, string $relative): string
 {
     if (!class_exists(ZipArchive::class)) {
-        throw new RuntimeException('The PHP zip extension is not installed.');
+        throw new RuntimeException(t('zip_missing'));
     }
 
     $folders = [$relative];
@@ -1103,7 +1103,7 @@ function zipFolder(array $settings, string $relative): string
             $total += (int) filesize($file);
 
             if ($total > PHEDITOR_DOWNLOAD_MAX_BYTES) {
-                throw new RuntimeException('This folder is too large to download.');
+                throw new RuntimeException(t('folder_too_large'));
             }
 
             $files[$relative === '' ? $entry['path'] : substr($entry['path'], strlen($relative) + 1)] = $file;
@@ -1112,7 +1112,7 @@ function zipFolder(array $settings, string $relative): string
 
     if ($files === []) {
 
-        throw new RuntimeException('There is nothing to download.');
+        throw new RuntimeException(t('nothing_to_download'));
     }
 
     $temporary = (string) tempnam(sys_get_temp_dir(), 'pheditor');
@@ -1120,7 +1120,7 @@ function zipFolder(array $settings, string $relative): string
 
     try {
         if ($zip->open($temporary, ZipArchive::OVERWRITE) !== true) {
-            throw new RuntimeException('Unable to create the archive.');
+            throw new RuntimeException(t('archive_failed'));
         }
 
         foreach ($files as $local => $file) {
@@ -1128,7 +1128,7 @@ function zipFolder(array $settings, string $relative): string
         }
 
         if (!$zip->close()) {
-            throw new RuntimeException('Unable to create the archive.');
+            throw new RuntimeException(t('archive_failed'));
         }
 
         return (string) file_get_contents($temporary);
@@ -1151,7 +1151,7 @@ function downloadEntry(array $settings, string $relative): array
     $name = lastSegment($relative) ?: 'root';
 
     if ($path === null) {
-        throw new RuntimeException('Item not found.');
+        throw new RuntimeException(t('item_not_found'));
     }
 
     if (is_dir($path)) {
@@ -1159,7 +1159,7 @@ function downloadEntry(array $settings, string $relative): array
     }
 
     if (!isEditable($path) || filesize($path) > PHEDITOR_DOWNLOAD_MAX_BYTES) {
-        throw new RuntimeException('This file cannot be downloaded.');
+        throw new RuntimeException(t('cannot_download'));
     }
 
     return ['name' => $name, 'content' => base64_encode((string) file_get_contents($path))];
@@ -1183,7 +1183,7 @@ function copyVisible(array $settings, string $relative, string $target): void
         }
 
         if (!$done) {
-            throw new RuntimeException('Unable to copy everything.');
+            throw new RuntimeException(t('copy_incomplete'));
         }
     }
 }
@@ -1201,7 +1201,7 @@ function transferEntry(array $settings, string $action, string $relative, array 
     $path = resolvePath($settings, $relative);
 
     if ($path === null || $path === $settings['root'] || is_link($settings['root'] . '/' . $relative)) {
-        throw new RuntimeException('This item cannot be changed.');
+        throw new RuntimeException(t('cannot_change'));
     }
 
     $folder = is_dir($path);
@@ -1212,11 +1212,11 @@ function transferEntry(array $settings, string $action, string $relative, array 
 
 
     if (!$folder && !isEditable($path)) {
-        throw new RuntimeException('This item cannot be changed.');
+        throw new RuntimeException(t('cannot_change'));
     }
 
     if ($move && (!is_writable(dirname($path)) || containsProtected($settings, $path) || ($folder && containsIgnored($settings, $path)))) {
-        throw new RuntimeException('This item cannot be moved.');
+        throw new RuntimeException(t('cannot_move'));
     }
 
     $destination = is_string($input['target'] ?? null) ? trim($input['target'], '/') : '';
@@ -1225,24 +1225,24 @@ function transferEntry(array $settings, string $action, string $relative, array 
     $directory = resolvePath($settings, $parent);
 
     if ($directory === null || ($folder && isWithin($directory, $path))) {
-        throw new RuntimeException('Invalid destination.');
+        throw new RuntimeException(t('invalid_destination'));
     }
 
     $target = newPath($settings, $parent, lastSegment($destination), $folder);
 
     if ($move) {
         if (!rename($path, $target)) {
-            throw new RuntimeException('Unable to move it.');
+            throw new RuntimeException(t('move_failed'));
         }
 
         moveRevisions($settings, $path, $target);
     } elseif (!$folder) {
         if (!copy($path, $target)) {
-            throw new RuntimeException('Unable to copy it.');
+            throw new RuntimeException(t('copy_failed'));
         }
     } else {
         if (!mkdir($target, 0755)) {
-            throw new RuntimeException('Unable to copy it.');
+            throw new RuntimeException(t('copy_failed'));
 
         }
 
@@ -1346,14 +1346,14 @@ function runFileAction(array $settings, array $input): array
     $content = $input['content'] ?? null;
 
     if ($action !== 'save' || !is_string($content)) {
-        throw new RuntimeException('Invalid request.');
+        throw new RuntimeException(t('invalid_request'));
     }
 
     if (!empty($input['binary'])) {
         $content = $force ? base64_decode($content, true) : false;
 
         if ($content === false) {
-            throw new RuntimeException('Invalid request.');
+            throw new RuntimeException(t('invalid_request'));
         }
     } else {
         $content = encodeContent($content, $input['encoding'] ?? 'utf8');

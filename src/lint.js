@@ -3,6 +3,7 @@ import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
 import { diagnosticCount, linter, lintGutter, setDiagnostics, setDiagnosticsEffect } from '@codemirror/lint';
 import { Compartment } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { t } from './i18n.js';
 
 const storageKey = 'pheditor.lint';
 const limit = 100;
@@ -36,7 +37,7 @@ function findErrors(view) {
     tree.iterate({
         enter: ({ type, from, to }) => {
             if (type.isError && errors.length < limit) {
-                errors.push({ from, to: Math.min(Math.max(to, from + 1), state.doc.length), severity: 'error', message: 'Syntax error' });
+                errors.push({ from, to: Math.min(Math.max(to, from + 1), state.doc.length), severity: 'error', message: t('syntax_error') });
             }
         },
     });
@@ -96,7 +97,7 @@ export function applyLint(view) {
 export function setupLintToggle(view) {
     const button = document.getElementById('lint-toggle');
     const label = () => {
-        button.textContent = `Lint: ${enabled ? 'on' : 'off'}`;
+        button.textContent = t(enabled ? 'lint_on' : 'lint_off');
         button.setAttribute('aria-pressed', String(enabled));
     };
 

@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { languageFor } from './languages.js';
+import { t } from './i18n.js';
 
 const element = (id) => document.getElementById(id);
 const maxTabs = 12;
@@ -48,8 +49,8 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         open.title = `/${tab.path}`;
         open.dir = 'auto';
         closer.className = 'close';
-        closer.title = 'Close (Alt+W)';
-        closer.setAttribute('aria-label', `Close ${tab.path}`);
+        closer.title = `${t('close_tab')} (Alt+W)`;
+        closer.setAttribute('aria-label', t('close_file', { path: tab.path }));
 
         open.addEventListener('click', () => show(tab));
         open.addEventListener('dblclick', () => pin(tab));
@@ -103,7 +104,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         const path = active?.path ?? '';
 
         element('path').textContent = `/${path}`;
-        element('language').textContent = active?.forced ? (active.binary ? 'Binary' : 'Text') : languageFor(path).name;
+        element('language').textContent = active?.forced ? t(active.binary ? 'binary' : 'text') : languageFor(path).name;
         element('reopen').disabled = element('close').disabled = element('save').disabled = !active;
         element('history').disabled = !active || active.forced;
         element('encoding').value = active?.binary ? '' : (active?.encoding ?? 'utf8');
@@ -119,11 +120,12 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         }
 
         const { large, binary, size } = result.confirm;
-        const kind = [large && 'large', binary && 'binary'].filter(Boolean).join(' ');
+        const title = large ? (binary ? 'open_large_binary_title' : 'open_large_title') : 'open_binary_title';
+        const warning = t('open_warning', { path: `/${path}`, size: (size / 1048576).toFixed(2) });
         const accepted = await ask({
-            title: `Open ${kind} file?`,
-            message: `/${path} (${(size / 1048576).toFixed(2)} MB) may slow down or freeze the browser.${binary ? ' Editing binary content can corrupt the file.' : ''}`,
-            accept: 'Open anyway',
+            title: t(title),
+            message: binary ? `${warning} ${t('binary_warning')}` : warning,
+            accept: t('open_anyway'),
 
         });
 
@@ -270,7 +272,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
             const [oldest] = tabs.filter((item) => item !== active && !isDirty(item)).sort((a, b) => a.used - b.used);
 
             if (!oldest) {
-                notify('Too many unsaved tabs. Save or close one first.', true);
+                notify(t('too_many_tabs'), true);
 
                 return false;
             }
@@ -360,7 +362,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
 
             if (tab.binary) {
                 if (/[^\x00-\xFF]/.test(content)) {
-                    throw new Error('Binary files accept only single-byte characters.');
+                    throw new Error(t('single_byte_only'));
                 }
 
                 content = btoa(content);
@@ -373,7 +375,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
             tab.saved = doc;
             tab.savedEncoding = data.encoding;
             mark(tab);
-            notify('File saved.');
+            notify(t('file_saved'));
         } catch (error) {
             notify(error.message, true);
         } finally {

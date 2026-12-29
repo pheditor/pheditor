@@ -5,8 +5,9 @@ import { json } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
 import { php } from '@codemirror/lang-php';
 import { xml } from '@codemirror/lang-xml';
+import { t } from './i18n.js';
 
-const plainText = { name: 'Text', extension: () => [] };
+const plainText = { name: t('text'), extension: () => [] };
 const markup = { name: 'HTML', extension: () => html() };
 
 const languages = {

@@ -6,6 +6,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { startFiles } from './files.js';
+import { phrases, t } from './i18n.js';
 import { indentGuides } from './indent-guides.js';
 import { indentExtension, setupIndentMenu, showIndent } from './indent.js';
 import { languageFor } from './languages.js';
@@ -63,6 +64,7 @@ function createState(doc = '', path = '', { plain = false, binary = false } = {}
             theme.of(isDark() ? oneDark : []),
             lintExtension(),
             EditorView.cspNonce.of(nonce),
+            EditorState.phrases.of(phrases),
             EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
                     document.dispatchEvent(new Event('pheditor:change'));
@@ -93,6 +95,7 @@ function viewerExtensions(path) {
         languageFor(path).extension(),
         isDark() ? oneDark : [],
         EditorView.cspNonce.of(nonce),
+        EditorState.phrases.of(phrases),
     ];
 }
 
@@ -120,7 +123,7 @@ function showCursor(state) {
     const line = state.doc.lineAt(head);
 
 
-    element('cursor').textContent = `Ln ${line.number}, Col ${head - line.from + 1}`;
+    element('cursor').textContent = t('cursor', { line: line.number, column: head - line.from + 1 });
 }
 /**
  * Tells whether a line starts inside a multi-line string, where leading spaces are content.
@@ -191,8 +194,10 @@ function storedTheme() {
 function applyTheme() {
     document.documentElement.dataset.theme = themeMode;
     element('theme-toggle').textContent = themeIcons[themeMode];
-    element('theme-toggle').title = `Theme: ${themeMode}`;
-    element('theme-toggle').setAttribute('aria-label', `Theme: ${themeMode}`);
+    const title = t('theme_title', { mode: t(`theme_${themeMode}`) });
+
+    element('theme-toggle').title = title;
+    element('theme-toggle').setAttribute('aria-label', title);
     view?.dispatch({ effects: theme.reconfigure(isDark() ? oneDark : []) });
 }
 
