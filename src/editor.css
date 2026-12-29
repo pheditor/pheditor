@@ -808,3 +808,46 @@ dialog h2 {
     background: var(--accent);
     color: #212529;
 }
+.list-dialog {
+    width: min(42rem, calc(100vw - 2rem));
+}
+
+
+.list-dialog ul {
+    max-height: 60vh;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.list-dialog li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.list-dialog li span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#tfa-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+#tfa-qr {
+    align-self: center;
+    max-width: 100%;
+
+    background: #fff;
+}
+
+#tfa-secret {
+    overflow-wrap: anywhere;
+}

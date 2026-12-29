@@ -6,116 +6,76 @@ Pheditor is a single-file editor and file manager written in PHP.
 ![Pheditor - PHP file Editor](https://pheditor.ir/assets/image/screenrecord-desktop.gif "Pheditor PHP file editor")
 
 ### Features
-1. Editor with syntax highlighting
-2. File Manager (create, rename and delete files and directories)
-3. Password protected area
-4. Keeping the history of edited files and changes
-5. Keyboard shortcuts
-6. Access levels for reading and writing and other permissions
-7. Terminal
-8. Dark mode
-9. Search in files
+
+- Code editor with syntax highlighting, tabs and search in files
+- File manager: create, upload, download, rename, move, copy and delete
+- File history and trash
+- Password with optional two-factor authentication
+- Permissions, IP restriction and activity log
+- Restricted terminal and dark mode
 
 ---
 
 ### Requirements
 
-1. Web server (Nginx, Apache, or etc)
-2. PHP 8.3 or above
+- PHP 8.3 or above behind a web server
+- The `zip` extension for downloading folders
+- Node.js 20 or above, only for building from source
 
 ---
 
-### Install & Usage
+### Install
 
-Install using composer:
-`composer create-project pheditor/pheditor`
+Run `npm install` and `npm run build`, then upload `dist/pheditor.php` to your server.
 
-or just upload `pheditor.php` to your web host (and/or rename it as you wish).
 
-**⚠️ Immediately after installing, change the default password (see NOTES below) before using any other feature.**
+On the first visit, Pheditor writes a setup code to `pheditor.env.php`. Enter it and choose a password of at least 12 characters. The password can also be set with `php pheditor.php password`.
 
----
-
-### Local assets
-
-By default Pheditor uses CDN to load required libraries but also it is possible to load assets from local directory.
-
-For using local assets follow these steps:
-
-1. Edit `pheditor.php` and change `LOCAL_ASSETS` definition to `true`.
-
-`define('LOCAL_ASSETS', true);`
-
-2. Run `npm i` to install required dependencies.
+For development use `npm run dev`, and run the tests with `composer test`.
 
 ---
 
-## Terminal
+### Settings
 
-The only built-in commands are `help`, `pwd`, `cd`, `ls`, `cat`, `clear` and `exit`. They are read-only, run entirely in PHP and see only what the file tree shows.
+Settings live in `pheditor.env.php` next to `pheditor.php`; environment variables with the same names override them.
 
-More commands can be allowed in the config file or as an environment variable. The list is empty by default:
-`PHEDITOR_TERMINAL_COMMANDS=php -v,df -h`
+| Setting | Purpose |
+| --- | --- |
+| `PHEDITOR_ROOT` | Folder that can be edited |
+| `PHEDITOR_DATA_DIR` | History, trash and activity log |
+| `PHEDITOR_MAX_REVISIONS` | Revisions kept for each file |
+| `PHEDITOR_ALLOWED_IPS` | Allowed addresses or CIDR ranges |
+| `PHEDITOR_ALLOW_HTTP` | Allow plain HTTP from other computers |
+| `PHEDITOR_PERMISSIONS` | Allowed operations |
+| `PHEDITOR_EXTENSIONS` | Editable file extensions |
+| `PHEDITOR_TERMINAL_COMMANDS` | Extra terminal commands |
 
-Only the exact command with exactly these arguments can run; wildcards are not supported. These commands run through `proc_open` without a shell, in the root folder, and are **not** restricted by `.pheditorignore`. Never add a command that runs code from files the editor can change, such as `composer test` or `npm run build`.
+Paths listed in `.pheditorignore` inside the root folder are hidden.
 
-Remove `terminal` from `PHEDITOR_PERMISSIONS` to disable the terminal.
-
----
-## Security Model
-
-Pheditor is a **single-admin tool**, conceptually similar to a local code editor (e.g. VSCode) exposed over HTTP for remote convenience. It intentionally allows creating, editing, and uploading files of any type — **including `.php` files** — because that is the core purpose of a code/file editor. This is a deliberate design decision, not an oversight: a file editor that couldn't edit or upload PHP files would not be useful for editing PHP projects.
-
-Because of this, **Pheditor should be treated as equivalent in sensitivity to direct SSH/FTP access to your server**, and must never be exposed without proper protection. Specifically:
-
-1. **Change the default password immediately.** The default password (`admin`) is public knowledge (it's in this README and the source code). An instance left with the default password is equivalent to having no authentication at all.
-2. **Restrict access by IP** using the `ACCESS_IP` setting whenever possible, especially if the server has a static IP or VPN.
-3. **Do not expose Pheditor on a public/guessable URL** without additional protection — consider putting it behind HTTP Basic Auth at the web-server level, a VPN, or an SSH tunnel, in addition to Pheditor's own password.
-4. **Limit `PERMISSIONS`** to only what you actually need. If you don't need the terminal or upload features, remove `terminal` and `uploadfile` from the `PERMISSIONS` constant.
-5. **Treat any leaked password as a full server compromise**, not just "editor access" — because file edit + terminal access together are equivalent to shell access.
-
-If you are looking for a tool to expose to untrusted or semi-trusted users, Pheditor is **not** the right tool — it is built for a single trusted administrator only.
+Permissions: `newfile,newdir,editfile,deletefile,deletedir,renamefile,renamedir,changepassword,uploadfile,terminal,movefile`
 
 ---
 
-**NOTES**:
-1. **The default password is `admin`.** This is publicly known and provides no real protection on its own — you must change it before or immediately after first login. Pheditor will prompt you to change it on first use, but the prompt alone does not protect the instance until the password is actually changed.
-2. Since Pheditor grants full read/write access to files (including PHP files) and, optionally, terminal access, treat the URL and password with the same care you would give to an SSH credential. See [Security Model](#security-model) above for recommended hardening steps.
+### Two-factor authentication
+
+Choose **2FA** in the editor and scan the code with any TOTP authenticator app. Keep the recovery codes safe. The server clock must be accurate. To disable it from the command line, run `php pheditor.php 2fa-disable`.
 
 ---
 
-**Optional settings:**
 
-The settings would be editable in the main PHP file (pheditor.php by default).
-The settings are as below:
-1. Define patterns for files and directories to view/edit (empty means all files & directories)
-2. Log file path
-3. Show/Hide hidden files
-4. Limit access to the page only for an IP address (empty means access for all)
-5. Show/Hide main pheditor file (pheditor.php) in files list to edit 
-6. History files path
-7. Word wrap
-8. Changing main directory (`MAIN_DIR`)
-9. Enable/Disable Terminal
-10. Define allowed terminal commands
-11. Change editor theme (`EDITOR_THEME`) ([theme list](https://codemirror.net/demo/theme.html))
-12. New file and directory permissions (`DEFAULT_DIR_PERMISSION` and `DEFAULT_FILE_PERMISSION`)
+### Terminal
+
+The built-in commands `help`, `pwd`, `cd`, `ls`, `cat`, `clear` and `exit` are read-only. Extra commands must match `PHEDITOR_TERMINAL_COMMANDS` exactly, for example `php -v,df -h`. They are not restricted by `.pheditorignore`, so never allow commands that run code from editable files.
 
 ---
 
-**Using without password:**
+### Security Model
 
-You can empty the `PASSWORD` constant in the source code to access the script without the password. **This is strongly discouraged** and should only be used in a fully trusted, isolated environment (e.g. localhost-only, behind a VPN with its own authentication) — never on a publicly reachable host.
+Pheditor is a single-admin tool. It can edit PHP files, so access to it is as sensitive as SSH access to the server.
 
----
-
-**Access Levels and Permissions:**
-
-There are eight permissions for users that is defined in `PERMISSIONS` constant. You can remove any of them as you need.
-
-Default value: `newfile,newdir,editfile,deletefile,deletedir,renamefile,renamedir,changepassword,uploadfile,terminal,movefile`
-
-If you're unsure which permissions to enable, start with a minimal set and add more only as needed — especially for `terminal` and `uploadfile`, which grant the most powerful capabilities.
+- Use HTTPS, two-factor authentication and an IP restriction or VPN.
+- Grant only the permissions you need.
+- Keep the data folder outside the web root when possible, especially on Nginx, which ignores `.htaccess`.
 
 ---
 **Thanks to:**

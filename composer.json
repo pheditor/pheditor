@@ -21,6 +21,9 @@
 	"require": {
 		"php": "^8.3"
 	},
+	"scripts": {
+		"test": "php tests/files.php"
+	},
 	"minimum-stability": "stable",
 	"prefer-stable": true
 }

@@ -5,6 +5,7 @@ import { setupTerminal } from './terminal.js';
 import { setupTabs } from './tabs.js';
 import { setupQuickOpen } from './quickopen.js';
 import { setupSearch } from './search.js';
+import { setupExtras } from './extras.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -103,7 +104,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         selected = entry;
         document.querySelector('.files [aria-current]')?.removeAttribute('aria-current');
         button?.setAttribute('aria-current', 'true');
-        document.querySelectorAll('[data-action="rename"], [data-action="delete"]').forEach((action) => {
+        document.querySelectorAll('[data-action="rename"], [data-action="delete"], #move, #copy').forEach((action) => {
             action.disabled = entry.path === '';
         });
     };
@@ -336,6 +337,20 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         tabs,
         reveal,
         selection: () => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
+    });
+    setupExtras({
+        request,
+        notify,
+        ask,
+        tabs,
+        selected: () => selected,
+        onChanged: (moved) => {
+            if (moved) {
+                select({ path: '', folder: true });
+            }
+
+            refresh();
+        },
     });
 
 

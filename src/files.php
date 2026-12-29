@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'md', 'xml', 'json'];
+const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'md', 'xml', 'json', 'yml', 'yaml', 'sql', 'py', 'ts', 'sh', 'svg'];
 const PHEDITOR_MAX_FILE_BYTES = 2097152;
 const PHEDITOR_MAX_FORCED_BYTES = 10485760;
 const PHEDITOR_PERMISSIONS = ['newfile', 'newdir', 'editfile', 'deletefile', 'deletedir', 'renamefile', 'renamedir', 'changepassword', 'uploadfile', 'terminal', 'movefile'];
@@ -12,6 +12,8 @@ const PHEDITOR_SEARCH_MAX_FOLDERS = 2000;
 const PHEDITOR_SEARCH_MAX_MATCHES = 1000;
 const PHEDITOR_SEARCH_MAX_SECONDS = 10;
 const PHEDITOR_SEARCH_MAX_QUERY = 1000;
+const PHEDITOR_TRASH_MAX = 100;
+const PHEDITOR_DOWNLOAD_MAX_BYTES = 20971520;
 
 /**
  * Tells whether a path is the base itself or lies inside it, ignoring letter case.
@@ -429,7 +431,7 @@ function saveFile(array $settings, string $path, string $current, string $conten
     if ($content !== $current) {
         backupFile($settings, $path, $current);
 
-        if (file_put_contents($path, $content, LOCK_EX) === false) {
+        if (!writeFileSafely($path, $content)) {
             throw new RuntimeException('Unable to save the file.');
         }
     }
@@ -488,7 +490,14 @@ function revisionFiles(string $directory): array
  */
 function revisionDirectory(array $settings, string $path): string
 {
-    return $settings['data'] . '/revisions/' . hash('sha256', $path);
+    $directory = $settings['data'] . '/revisions/' . hash('sha256', relativeToRoot($settings['root'], $path));
+    $legacy = $settings['data'] . '/revisions/' . hash('sha256', $path);
+
+    if (!is_dir($directory) && is_dir($legacy)) {
+        rename($legacy, $directory);
+    }
+
+    return $directory;
 }
 
 /**
@@ -497,14 +506,9 @@ function revisionDirectory(array $settings, string $path): string
 function backupFile(array $settings, string $path, string $content): void
 {
     $directory = revisionDirectory($settings, $path);
-    $fresh = !is_dir($settings['data']);
 
-    if (!is_dir($directory) && !mkdir($directory, 0750, true)) {
+    if (!ensureDataDirectory($settings['data']) || (!is_dir($directory) && !mkdir($directory, 0750, true))) {
         throw new RuntimeException('Unable to create the backup folder. Nothing was saved.');
-    }
-
-    if ($fresh) {
-        file_put_contents($settings['data'] . '/.htaccess', "Require all denied\n");
     }
 
     $revision = $directory . '/' . (new DateTime())->format('Ymd-His-u') . '.php';
@@ -702,7 +706,98 @@ function containsIgnored(array $settings, string $folder): bool
  */
 function isEditable(string $name): bool
 {
-    return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), PHEDITOR_EXTENSIONS, true);
+    return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), editableExtensions(), true);
+}
+
+/**
+ * Returns the editable extensions; a comma separated list replaces the default ones.
+ *
+ * @return list<string>
+ */
+function editableExtensions(?string $configured = null): array
+{
+    static $extensions = PHEDITOR_EXTENSIONS;
+
+    if ($configured !== null) {
+        $names = array_map(fn (string $name): string => strtolower(ltrim(trim($name), '.')), explode(',', $configured));
+        $names = array_filter($names, fn (string $name): bool => preg_match('/^[a-z0-9_-]+$/D', $name) === 1);
+        $extensions = array_values($names) ?: PHEDITOR_EXTENSIONS;
+    }
+
+    return $extensions;
+
+}
+
+/**
+ * Writes a file through a temporary one, so a failed write leaves the old content intact.
+ * Writes in place when replacing the file would lose its owner or hard links.
+ */
+function writeFileSafely(string $path, string $content): bool
+{
+    clearstatcache(true, $path);
+    $stat = is_file($path) ? stat($path) : false;
+
+    if (!is_writable(dirname($path)) || ($stat !== false && $stat['nlink'] > 1)) {
+        return file_put_contents($path, $content, LOCK_EX) === strlen($content);
+    }
+
+    $temporary = dirname($path) . DIRECTORY_SEPARATOR . '.pheditor-' . bin2hex(random_bytes(8)) . '.tmp';
+
+    if (file_put_contents($temporary, '') === false) {
+        return false;
+    }
+
+    if ($stat !== false && (fileowner($temporary) !== $stat['uid'] || filegroup($temporary) !== $stat['gid'])) {
+        unlink($temporary);
+
+        return file_put_contents($path, $content, LOCK_EX) === strlen($content);
+    }
+
+    $done = ($stat === false || chmod($temporary, $stat['mode'] & 07777))
+        && file_put_contents($temporary, $content) === strlen($content)
+        && rename($temporary, $path);
+
+    if (!$done && is_file($temporary)) {
+
+        unlink($temporary);
+    }
+
+    return $done;
+}
+
+/**
+ * Tells whether an IP address matches one of the addresses or CIDR ranges.
+ *
+ * @param array<string> $allowed
+ */
+function isAllowedIp(string $ip, array $allowed): bool
+{
+    $address = @inet_pton($ip);
+
+    if ($address === false) {
+        return false;
+    }
+
+    foreach ($allowed as $range) {
+        [$base, $bits] = array_pad(explode('/', $range, 2), 2, null);
+        $network = @inet_pton($base);
+        $size = strlen($address) * 8;
+
+        if ($network === false || strlen($network) !== strlen($address) || ($bits !== null && (!ctype_digit($bits) || (int) $bits > $size))) {
+            continue;
+        }
+
+        $bits = (int) ($bits ?? $size);
+        $partial = $bits % 8 === 0 ? '' : chr((0xFF << (8 - $bits % 8)) & 0xFF);
+        $mask = str_pad(str_repeat("\xFF", intdiv($bits, 8)) . $partial, strlen($address), "\0");
+
+
+        if (($address & $mask) === ($network & $mask)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -776,7 +871,7 @@ function createEntry(array $settings, string $action, string $parent, array $inp
         }
     }
 
-    if (!($action === 'mkdir' ? mkdir($target, 0755) : file_put_contents($target, $content, LOCK_EX) !== false)) {
+    if (!($action === 'mkdir' ? mkdir($target, 0755) : writeFileSafely($target, $content))) {
         throw new RuntimeException('Unable to create it.');
     }
 
@@ -804,10 +899,8 @@ function changeEntry(array $settings, string $action, string $relative, array $i
         throw new RuntimeException('This item cannot be changed.');
     }
 
-    foreach ([...$settings['protected'], realpath($settings['data'])] as $protected) {
-        if ($protected !== false && stripos($protected, $path . DIRECTORY_SEPARATOR) === 0) {
-            throw new RuntimeException('This folder contains protected files.');
-        }
+    if (containsProtected($settings, $path)) {
+        throw new RuntimeException('This folder contains protected files.');
     }
     if ($action === 'rename' && $folder && containsIgnored($settings, $path)) {
         throw new RuntimeException('This folder contains ignored files.');
@@ -828,7 +921,9 @@ function changeEntry(array $settings, string $action, string $relative, array $i
 
         $done = rmdir($path);
     } else {
-        backupFile($settings, $path, (string) file_get_contents($path));
+        $content = (string) file_get_contents($path);
+        backupFile($settings, $path, $content);
+        trashFile($settings, $path, $content);
         $done = unlink($path);
     }
 
@@ -840,14 +935,350 @@ function changeEntry(array $settings, string $action, string $relative, array $i
 }
 
 /**
- * Runs a file action requested by the editor.
+ * Tells whether a protected file or the data folder lies inside a folder.
+ */
+function containsProtected(array $settings, string $folder): bool
+{
+    foreach ([...$settings['protected'], realpath($settings['data'])] as $protected) {
+        if ($protected !== false && stripos($protected, $folder . DIRECTORY_SEPARATOR) === 0) {
+            return true;
+        }
+    }
+
+    return false;
+
+}
+
+/**
+ * Returns the last part of a relative path, independent of the locale.
+ */
+function lastSegment(string $path): string
+{
+    $parts = explode('/', trim($path, '/'));
+
+    return $parts[count($parts) - 1];
+}
+
+/**
+ * Keeps a deleted file in the trash and prunes the oldest entries.
+ */
+function trashFile(array $settings, string $path, string $content): void
+{
+    $directory = $settings['data'] . '/trash';
+
+    if (!ensureDataDirectory($settings['data']) || (!is_dir($directory) && !mkdir($directory, 0750))) {
+        throw new RuntimeException('Unable to create the trash folder. Nothing was deleted.');
+    }
+
+    $entry = $directory . '/' . (new DateTime())->format('Ymd-His-u') . '.php';
+    $record = implode("\n", [PHEDITOR_CONFIG_GUARD, base64_encode(relativeToRoot($settings['root'], $path)), base64_encode($content)]);
+
+    if (file_put_contents($entry, $record, LOCK_EX) === false) {
+        throw new RuntimeException('Unable to write to the trash. Nothing was deleted.');
+    }
+
+    $entries = revisionFiles($directory);
+
+
+    foreach (array_slice($entries, 0, max(0, count($entries) - PHEDITOR_TRASH_MAX)) as $old) {
+        unlink($old);
+    }
+}
+
+/**
+ * Lists the deleted files, newest first.
+ *
+ * @return list<array{id: string, path: string, time: int, size: int}>
+ */
+function listTrash(array $settings): array
+{
+    $entries = [];
+
+    foreach (array_reverse(revisionFiles($settings['data'] . '/trash')) as $file) {
+        $handle = fopen($file, 'r');
+        fgets($handle);
+        $path = (string) base64_decode(trim((string) fgets($handle)));
+        $offset = (int) ftell($handle);
+        fclose($handle);
+
+        if ($path === '' || isIgnored($settings['ignore'], $path, false)) {
+            continue;
+        }
+
+        $entries[] = [
+            'id' => basename($file, '.php'),
+            'path' => $path,
+            'time' => (int) filemtime($file),
+            'size' => intdiv(max(0, (int) filesize($file) - $offset) * 3, 4),
+        ];
+    }
+
+
+    return $entries;
+}
+
+/**
+ * Reads one trash entry.
+ *
+ * @return array{0: string, 1: string, 2: string} Entry file, relative path and encoded content.
+ */
+function trashEntry(array $settings, mixed $id): array
+{
+    $file = is_string($id) && preg_match('/^\d{8}-\d{6}-\d+$/D', $id) === 1 ? "{$settings['data']}/trash/{$id}.php" : '';
+
+    if ($file === '' || !is_file($file)) {
+        throw new RuntimeException('This item is not in the trash.');
+    }
+
+    $lines = file($file, FILE_IGNORE_NEW_LINES) ?: [];
+
+    return [$file, (string) base64_decode($lines[1] ?? ''), $lines[2] ?? ''];
+}
+
+/**
+ * Puts a deleted file back, creating its missing folders.
+ *
+ * @return array{path: string}
+ */
+function restoreFile(array $settings, mixed $id): array
+{
+    requirePermission($settings, 'newfile');
+
+    [$file, $relative, $encoded] = trashEntry($settings, $id);
+
+    $folders = explode('/', $relative);
+    $name = array_pop($folders);
+    $parent = '';
+
+    foreach ($folders as $folder) {
+        $child = ltrim("{$parent}/{$folder}", '/');
+
+        if (resolvePath($settings, $child) === null) {
+            requirePermission($settings, 'newdir');
+
+            if (!mkdir(newPath($settings, $parent, $folder, true), 0755)) {
+                throw new RuntimeException('Unable to create the folder.');
+            }
+        }
+
+        $parent = $child;
+    }
+
+    $content = base64_decode($encoded, true);
+
+    if ($content === false || !writeFileSafely(newPath($settings, $parent, $name, false), $content)) {
+        throw new RuntimeException('Unable to restore the file.');
+    }
+
+    unlink($file);
+
+    return ['path' => $relative];
+}
+
+/**
+ * Packs the visible editable files of a folder into a ZIP archive.
+ */
+
+function zipFolder(array $settings, string $relative): string
+{
+    if (!class_exists(ZipArchive::class)) {
+        throw new RuntimeException('The PHP zip extension is not installed.');
+    }
+
+    $folders = [$relative];
+    $files = [];
+    $total = 0;
+
+    for ($index = 0; $index < count($folders); $index++) {
+        foreach (listDirectory($settings, $folders[$index]) as $entry) {
+            if ($entry['folder']) {
+                if (!is_link($settings['root'] . '/' . $entry['path'])) {
+                    $folders[] = $entry['path'];
+                }
+
+                continue;
+            }
+
+            $file = (string) resolvePath($settings, $entry['path']);
+            $total += (int) filesize($file);
+
+            if ($total > PHEDITOR_DOWNLOAD_MAX_BYTES) {
+                throw new RuntimeException('This folder is too large to download.');
+            }
+
+            $files[$relative === '' ? $entry['path'] : substr($entry['path'], strlen($relative) + 1)] = $file;
+        }
+    }
+
+    if ($files === []) {
+
+        throw new RuntimeException('There is nothing to download.');
+    }
+
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'pheditor');
+    $zip = new ZipArchive();
+
+    try {
+        if ($zip->open($temporary, ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Unable to create the archive.');
+        }
+
+        foreach ($files as $local => $file) {
+            $zip->addFile($file, (string) $local);
+        }
+
+        if (!$zip->close()) {
+            throw new RuntimeException('Unable to create the archive.');
+        }
+
+        return (string) file_get_contents($temporary);
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+}
+
+/**
+ * Returns a file, or a folder as a ZIP archive, for downloading.
+ *
+ * @return array{name: string, content: string}
+ */
+
+function downloadEntry(array $settings, string $relative): array
+{
+    $path = resolvePath($settings, $relative);
+    $name = lastSegment($relative) ?: 'root';
+
+    if ($path === null) {
+        throw new RuntimeException('Item not found.');
+    }
+
+    if (is_dir($path)) {
+        return ['name' => "{$name}.zip", 'content' => base64_encode(zipFolder($settings, trim($relative, '/')))];
+    }
+
+    if (!isEditable($path) || filesize($path) > PHEDITOR_DOWNLOAD_MAX_BYTES) {
+        throw new RuntimeException('This file cannot be downloaded.');
+    }
+
+    return ['name' => $name, 'content' => base64_encode((string) file_get_contents($path))];
+}
+
+/**
+ * Copies the visible content of a folder.
+ */
+function copyVisible(array $settings, string $relative, string $target): void
+{
+    foreach (listDirectory($settings, $relative) as $entry) {
+        $destination = $target . DIRECTORY_SEPARATOR . $entry['name'];
+
+        if (!$entry['folder']) {
+            $done = copy((string) resolvePath($settings, $entry['path']), $destination);
+        } elseif (is_link($settings['root'] . '/' . $entry['path'])) {
+            continue;
+
+        } elseif ($done = mkdir($destination, 0755)) {
+            copyVisible($settings, $entry['path'], $destination);
+        }
+
+        if (!$done) {
+            throw new RuntimeException('Unable to copy everything.');
+        }
+    }
+}
+
+/**
+ * Moves or copies a file or folder to a new path inside the root.
+ *
+ * @return array<string, bool>
+ */
+function transferEntry(array $settings, string $action, string $relative, array $input): array
+{
+    $move = $action === 'move';
+    requirePermission($settings, $move ? 'movefile' : 'newfile');
+
+    $path = resolvePath($settings, $relative);
+
+    if ($path === null || $path === $settings['root'] || is_link($settings['root'] . '/' . $relative)) {
+        throw new RuntimeException('This item cannot be changed.');
+    }
+
+    $folder = is_dir($path);
+
+    if ($folder && !$move) {
+        requirePermission($settings, 'newdir');
+    }
+
+
+    if (!$folder && !isEditable($path)) {
+        throw new RuntimeException('This item cannot be changed.');
+    }
+
+    if ($move && (!is_writable(dirname($path)) || containsProtected($settings, $path) || ($folder && containsIgnored($settings, $path)))) {
+        throw new RuntimeException('This item cannot be moved.');
+    }
+
+    $destination = is_string($input['target'] ?? null) ? trim($input['target'], '/') : '';
+    $slash = strrpos($destination, '/');
+    $parent = $slash === false ? '' : substr($destination, 0, $slash);
+    $directory = resolvePath($settings, $parent);
+
+    if ($directory === null || ($folder && isWithin($directory, $path))) {
+        throw new RuntimeException('Invalid destination.');
+    }
+
+    $target = newPath($settings, $parent, lastSegment($destination), $folder);
+
+    if ($move) {
+        if (!rename($path, $target)) {
+            throw new RuntimeException('Unable to move it.');
+        }
+
+        moveRevisions($settings, $path, $target);
+    } elseif (!$folder) {
+        if (!copy($path, $target)) {
+            throw new RuntimeException('Unable to copy it.');
+        }
+    } else {
+        if (!mkdir($target, 0755)) {
+            throw new RuntimeException('Unable to copy it.');
+
+        }
+
+        copyVisible($settings, trim($relative, '/'), $target);
+    }
+
+    return ['done' => true];
+}
+
+/**
+ * Runs a file action requested by the editor and records the ones that change or export data.
  *
  * @return array<string, mixed>
  */
 function handleFileRequest(array $settings, array $input): array
 {
+    $result = runFileAction($settings, $input);
     $action = $input['action'] ?? '';
 
+    if (in_array($action, ['save', 'replace', 'create', 'mkdir', 'upload', 'rename', 'delete', 'move', 'copy', 'download', 'restore', 'purge', 'terminal'], true)) {
+        $parts = array_filter([$input['path'] ?? null, $input['name'] ?? null, $input['target'] ?? null, $input['command'] ?? null, $result['path'] ?? null], 'is_string');
+        logActivity($settings['data'], $action, $settings['ip'] ?? '', implode(' | ', array_filter($parts, fn (string $part): bool => $part !== '')));
+    }
+
+    return $result;
+}
+
+/**
+ * Dispatches a file action.
+ *
+ * @return array<string, mixed>
+ */
+function runFileAction(array $settings, array $input): array
+
+{
+    $action = $input['action'] ?? '';
     $path = is_string($input['path'] ?? null) ? $input['path'] : '';
 
     if ($action === 'list') {
@@ -868,11 +1299,34 @@ function handleFileRequest(array $settings, array $input): array
     if (in_array($action, ['create', 'mkdir', 'upload'], true)) {
         return createEntry($settings, $action, $path, $input);
     }
-
     if (in_array($action, ['rename', 'delete'], true)) {
         return changeEntry($settings, $action, $path, $input);
     }
+    if (in_array($action, ['move', 'copy'], true)) {
+        return transferEntry($settings, $action, $path, $input);
+    }
+    if ($action === 'download') {
+        return downloadEntry($settings, $path);
+    }
+    if ($action === 'trash') {
 
+        requirePermission($settings, 'deletefile');
+
+        return ['entries' => listTrash($settings)];
+    }
+    if ($action === 'restore') {
+        return restoreFile($settings, $input['id'] ?? null);
+    }
+    if ($action === 'purge') {
+        requirePermission($settings, 'deletefile');
+        [$entry, $original] = trashEntry($settings, $input['id'] ?? null);
+        unlink($entry);
+
+        return ['path' => $original];
+    }
+    if ($action === 'activity') {
+        return ['entries' => readActivity($settings['data'])];
+    }
     if ($action === 'open') {
         return openEditableFile($settings, $path, !empty($input['force']));
     }
@@ -888,12 +1342,12 @@ function handleFileRequest(array $settings, array $input): array
         return ['content' => decodeContent(readRevision($settings, $file, $input['id'] ?? null))[0]];
     }
 
+
     $content = $input['content'] ?? null;
 
     if ($action !== 'save' || !is_string($content)) {
         throw new RuntimeException('Invalid request.');
     }
-
 
     if (!empty($input['binary'])) {
         $content = $force ? base64_decode($content, true) : false;
@@ -901,7 +1355,6 @@ function handleFileRequest(array $settings, array $input): array
         if ($content === false) {
             throw new RuntimeException('Invalid request.');
         }
-
     } else {
         $content = encodeContent($content, $input['encoding'] ?? 'utf8');
     }

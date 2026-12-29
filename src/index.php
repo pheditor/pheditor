@@ -38,7 +38,7 @@ function readConfig(string $file): array
         }
     }
 
-    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ALLOW_HTTP', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS', 'PHEDITOR_TERMINAL_COMMANDS'] as $key) {
+    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ALLOW_HTTP', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS', 'PHEDITOR_TERMINAL_COMMANDS', 'PHEDITOR_EXTENSIONS'] as $key) {
         $value = getenv($key);
 
         if ($value !== false) {
@@ -68,19 +68,22 @@ function configTemplate(): array
         '# Number of revisions kept for each file.',
         '# PHEDITOR_MAX_REVISIONS=10',
         '',
-        '# Comma separated IP addresses allowed to open Pheditor. Empty means everyone.',
+        '# Comma separated IP addresses or CIDR ranges allowed to open Pheditor. Empty means everyone.',
         '# PHEDITOR_ALLOWED_IPS=',
         '',
         '# Set to 1 to allow signing in over plain HTTP from other computers (not recommended).',
         '# PHEDITOR_ALLOW_HTTP=0',
         '',
-        '# Comma separated permissions. Empty means all of them (movefile is not available yet).',
+        '# Comma separated permissions. Empty means all of them.',
         '# PHEDITOR_PERMISSIONS=' . implode(',', PHEDITOR_PERMISSIONS),
         '',
         '# Comma separated commands the terminal may run besides its built-in ones. Empty means none.',
         '# Only the exact command with exactly these arguments can run; wildcards are not supported.',
         '# They run on the server with the permissions of PHP, so add only what you trust.',
         '# PHEDITOR_TERMINAL_COMMANDS=php -v,df -h',
+        '',
+        '# Comma separated file extensions that can be edited; replaces the default list.',
+        '# PHEDITOR_EXTENSIONS=' . implode(',', PHEDITOR_EXTENSIONS),
         '',
 
         '# The location of this file can only be changed with the PHEDITOR_CONFIG environment variable.',
@@ -209,14 +212,14 @@ function redirectToSelf(): never
 }
 
 /**
- * Starts a fresh authenticated session bound to the current password.
+ * Starts a fresh authenticated session bound to the current password and second factor.
  */
-function logIn(string $passwordHash): never
+function logIn(string $credential): never
 {
     session_regenerate_id(true);
     $_SESSION = [
 
-        'auth' => hash('sha256', $passwordHash),
+        'auth' => hash('sha256', $credential),
         'agent' => hash('sha256', $_SERVER['HTTP_USER_AGENT'] ?? ''),
         'since' => time(),
         'seen' => time(),
@@ -261,9 +264,102 @@ function changePassword(string $configFile, string $passwordHash, string $attemp
     }
 
     session_regenerate_id(true);
-    $_SESSION['auth'] = hash('sha256', $newHash);
+    $_SESSION['auth'] = hash('sha256', $newHash . (readConfig($configFile)['PHEDITOR_TOTP_SECRET'] ?? ''));
 
     return ['changed' => true];
+}
+/**
+ * Accepts an unused TOTP code or recovery code and marks it as used.
+ */
+function checkSecondFactor(string $configFile, array $config, string $code): bool
+{
+    $code = strtolower((string) preg_replace('/[\s-]/', '', $code));
+    $step = verifyTotp($config['PHEDITOR_TOTP_SECRET'] ?? '', $code, (int) ($config['PHEDITOR_TOTP_STEP'] ?? 0));
+
+    if ($step !== null) {
+        return writeConfig($configFile, ['PHEDITOR_TOTP_STEP' => (string) $step]);
+    }
+
+    $hashes = array_filter(explode(',', $config['PHEDITOR_TOTP_RECOVERY'] ?? ''));
+    $remaining = array_diff($hashes, [hash('sha256', $code)]);
+
+    return count($remaining) < count($hashes) && writeConfig($configFile, ['PHEDITOR_TOTP_RECOVERY' => implode(',', $remaining)]);
+}
+
+/**
+ * Enables or disables two-factor authentication.
+ *
+ * @return array<string, mixed>
+ */
+function manageTwoFactor(string $configFile, array $config, string $attemptsFile, array $input): array
+{
+
+    $step = $input['step'] ?? '';
+    $secret = $config['PHEDITOR_TOTP_SECRET'] ?? '';
+    $passwordHash = $config['PHEDITOR_PASSWORD_HASH'] ?? '';
+
+    if ($step === 'status') {
+        return ['enabled' => $secret !== ''];
+    }
+
+    if (!allowLoginAttempt($attemptsFile)) {
+        return ['error' => 'Too many attempts. Try again in 15 minutes.'];
+    }
+
+    $code = is_string($input['code'] ?? null) ? trim($input['code']) : '';
+
+    if ($step === 'confirm') {
+        $pending = $_SESSION['totp_pending'] ?? '';
+
+        if ($secret !== '' || verifyTotp($pending, $code) === null) {
+            return ['error' => 'The code is not correct.'];
+        }
+
+        $recovery = array_map(fn (): string => bin2hex(random_bytes(5)), range(1, 8));
+        $changes = [
+            'PHEDITOR_TOTP_SECRET' => $pending,
+            'PHEDITOR_TOTP_STEP' => null,
+            'PHEDITOR_TOTP_RECOVERY' => implode(',', array_map(fn (string $item): string => hash('sha256', $item), $recovery)),
+        ];
+
+        if (!writeConfig($configFile, $changes)) {
+            return ['error' => 'Unable to write the config file.'];
+        }
+
+
+        unset($_SESSION['totp_pending']);
+        $_SESSION['auth'] = hash('sha256', $passwordHash . $pending);
+        unlink($attemptsFile);
+
+        return ['recovery' => $recovery];
+    }
+
+    if (!is_string($input['password'] ?? null) || !password_verify($input['password'], $passwordHash)) {
+        return ['error' => 'The current password is not correct.'];
+    }
+
+    if ($step === 'start' && $secret === '') {
+        unlink($attemptsFile);
+        $pending = base32Encode(random_bytes(20));
+        $_SESSION['totp_pending'] = $pending;
+        $label = rawurlencode('Pheditor:' . ($_SERVER['HTTP_HOST'] ?? 'server'));
+
+        return ['secret' => $pending, 'uri' => "otpauth://totp/{$label}?secret={$pending}&issuer=Pheditor"];
+    }
+
+    if ($step === 'disable' && checkSecondFactor($configFile, $config, $code)) {
+        if (!writeConfig($configFile, ['PHEDITOR_TOTP_SECRET' => null, 'PHEDITOR_TOTP_STEP' => null, 'PHEDITOR_TOTP_RECOVERY' => null])) {
+            return ['error' => 'Unable to write the config file.'];
+        }
+
+        $_SESSION['auth'] = hash('sha256', $passwordHash);
+        unlink($attemptsFile);
+
+        return ['disabled' => true];
+    }
+
+    return ['error' => 'The code is not correct.'];
+
 }
 /* __PHEDITOR_FILES__ */
 $configFile = getenv('PHEDITOR_CONFIG') ?: __DIR__ . '/pheditor.env.php';
@@ -273,7 +369,13 @@ if (PHP_SAPI === 'cli') {
         exit(setPassword($configFile));
     }
 
-    fwrite(STDERR, 'Usage: php pheditor.php password' . PHP_EOL);
+    if (($argv[1] ?? '') === '2fa-disable') {
+        $disabled = writeConfig($configFile, ['PHEDITOR_TOTP_SECRET' => null, 'PHEDITOR_TOTP_STEP' => null, 'PHEDITOR_TOTP_RECOVERY' => null]);
+        fwrite($disabled ? STDOUT : STDERR, ($disabled ? 'Two-factor authentication disabled.' : "Unable to write {$configFile}") . PHP_EOL);
+        exit($disabled ? 0 : 1);
+    }
+
+    fwrite(STDERR, 'Usage: php pheditor.php password|2fa-disable' . PHP_EOL);
     exit(1);
 }
 ini_set('display_errors', '0');
@@ -288,11 +390,13 @@ header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 
 $config = readConfig($configFile);
+$data = $config['PHEDITOR_DATA_DIR'] ?? __DIR__ . '/pheditor-data';
+editableExtensions($config['PHEDITOR_EXTENSIONS'] ?? '');
 $permissions = array_filter(array_map('trim', explode(',', $config['PHEDITOR_PERMISSIONS'] ?? ''))) ?: PHEDITOR_PERMISSIONS;
 $ip = $_SERVER['REMOTE_ADDR'] ?? '';
 $allowedIps = array_filter(array_map('trim', explode(',', $config['PHEDITOR_ALLOWED_IPS'] ?? '')));
 
-if ($allowedIps !== [] && !in_array($ip, $allowedIps, true)) {
+if ($allowedIps !== [] && !isAllowedIp($ip, $allowedIps)) {
     http_response_code(403);
     exit('Your IP address is not allowed to access this page.');
 }
@@ -315,7 +419,7 @@ session_set_cookie_params([
 session_start();
 
 $passwordHash = $config['PHEDITOR_PASSWORD_HASH'] ?? '';
-$fingerprint = hash('sha256', $passwordHash);
+$fingerprint = hash('sha256', $passwordHash . ($config['PHEDITOR_TOTP_SECRET'] ?? ''));
 $authenticated = $passwordHash !== ''
     && hash_equals($fingerprint, $_SESSION['auth'] ?? '')
     && hash_equals(hash('sha256', $_SERVER['HTTP_USER_AGENT'] ?? ''), $_SESSION['agent'] ?? '')
@@ -351,12 +455,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
 
     $input = json_decode((string) file_get_contents('php://input'), true);
 
-    if (is_array($input) && ($input['action'] ?? '') === 'password') {
+    if (is_array($input) && in_array($input['action'] ?? '', ['password', '2fa'], true)) {
         $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
 
-        exit(json_encode(in_array('changepassword', $permissions, true)
+        if (!in_array('changepassword', $permissions, true)) {
+            exit(json_encode(['error' => 'Permission denied.']));
+        }
+
+
+        $result = $input['action'] === 'password'
             ? changePassword($configFile, $passwordHash, $attemptsFile, $input)
-            : ['error' => 'Permission denied.']));
+            : manageTwoFactor($configFile, $config, $attemptsFile, $input);
+        $step = is_string($input['step'] ?? null) ? $input['step'] : '';
+
+        if (!isset($result['error']) && $step !== 'status') {
+            logActivity($data, $input['action'], $ip, $step);
+        }
+
+        exit(json_encode($result));
     }
     session_write_close();
 
@@ -370,7 +486,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
 
         exit(json_encode(handleFileRequest([
             'root' => $root,
-            'data' => $config['PHEDITOR_DATA_DIR'] ?? __DIR__ . '/pheditor-data',
+            'data' => $data,
+            'ip' => $ip,
             'revisions' => max(1, (int) ($config['PHEDITOR_MAX_REVISIONS'] ?? 10)),
             'protected' => [__FILE__, realpath($configFile)],
             'permissions' => $permissions,
@@ -400,12 +517,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!allowLoginAttempt($attemptsFile) || !allowLoginAttempt(sys_get_temp_dir() . '/pheditor-total-' . hash('sha256', __FILE__), PHEDITOR_MAX_TOTAL_ATTEMPTS)) {
         $error = 'Too many attempts. Try again in 15 minutes.';
     } elseif ($action === 'login' && $passwordHash !== '') {
-        if (password_verify($password, $passwordHash)) {
+        $secret = $config['PHEDITOR_TOTP_SECRET'] ?? '';
+        $code = is_string($_POST['code'] ?? null) ? $_POST['code'] : '';
+
+        if (password_verify($password, $passwordHash) && ($secret === '' || checkSecondFactor($configFile, $config, $code))) {
             unlink($attemptsFile);
-            logIn($passwordHash);
+            logActivity($data, 'login', $ip);
+            logIn($passwordHash . $secret);
         }
 
-        $error = 'The password is not correct.';
+        logActivity($data, 'login-failed', $ip);
+        $error = $secret === '' ? 'The password is not correct.' : 'The password or code is not correct.';
     } elseif ($action === 'setup' && $passwordHash === '' && $setupCode !== '') {
         $code = $_POST['code'] ?? '';
 
@@ -421,7 +543,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (writeConfig($configFile, ['PHEDITOR_PASSWORD_HASH' => $newHash, 'PHEDITOR_SETUP_CODE' => null])) {
                 unlink($attemptsFile);
-                logIn($newHash);
+                logIn($newHash . ($config['PHEDITOR_TOTP_SECRET'] ?? ''));
             }
 
             $error = 'Unable to write the config file.';
@@ -454,6 +576,7 @@ unset($_SESSION['error']);
             <button type="button" class="ghost" popovertarget="help" title="Keyboard shortcuts">?</button>
             <button type="button" class="ghost" id="theme-toggle">◐</button>
             <button type="button" class="ghost" id="password" <?= $hidden('changepassword') ?>>Password</button>
+            <button type="button" class="ghost" id="two-factor" title="Two-factor authentication" <?= $hidden('changepassword') ?>>2FA</button>
             <button type="button" class="ghost danger" id="logout">Logout</button>
         </div>
     </header>
@@ -472,6 +595,12 @@ unset($_SESSION['error']);
         <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>>Rename <kbd>R</kbd></button>
         <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled>Re-open <kbd>O</kbd></button>
         <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled>History <kbd>H</kbd></button>
+        <hr>
+        <button type="button" id="download" popovertarget="file-menu" popovertargetaction="hide">Download</button>
+        <button type="button" id="move" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>>Move</button>
+        <button type="button" id="copy" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>>Copy</button>
+        <button type="button" id="trash" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile') ?>>Trash</button>
+        <button type="button" id="activity" popovertarget="file-menu" popovertargetaction="hide">Activity</button>
 
         <hr>
         <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled>Close <kbd>C</kbd></button>
@@ -593,7 +722,7 @@ unset($_SESSION['error']);
             </div>
         </form>
     </dialog>
-    <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', PHEDITOR_EXTENSIONS) ?>">
+    <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', editableExtensions()) ?>">
         <h2 id="upload-title">Upload files</h2>
         <p>To <b id="upload-target"></b></p>
         <label class="dropzone">
@@ -630,6 +759,37 @@ unset($_SESSION['error']);
         <ul id="quick-list" role="listbox"></ul>
         <p id="quick-status" role="status"></p>
     </dialog>
+    <dialog id="trash-dialog" class="list-dialog" aria-labelledby="trash-title">
+        <h2 id="trash-title">Trash</h2>
+        <p id="trash-status" role="status"></p>
+        <ul id="trash-list"></ul>
+        <div class="dialog-actions">
+            <button type="button" data-close>Close</button>
+        </div>
+    </dialog>
+    <dialog id="activity-dialog" class="list-dialog" aria-labelledby="activity-title">
+        <h2 id="activity-title">Activity</h2>
+        <ul id="activity-list"></ul>
+        <div class="dialog-actions">
+            <button type="button" data-close>Close</button>
+        </div>
+    </dialog>
+    <dialog id="tfa-dialog" aria-labelledby="tfa-title">
+        <h2 id="tfa-title">Two-factor authentication</h2>
+        <form id="tfa-form">
+            <p id="tfa-message"></p>
+
+            <input type="password" id="tfa-password" placeholder="Current password" aria-label="Current password" autocomplete="current-password">
+            <img id="tfa-qr" alt="QR code for the authenticator app">
+            <code id="tfa-secret"></code>
+            <input type="text" id="tfa-code" placeholder="Code" aria-label="Code" autocomplete="one-time-code">
+            <pre id="tfa-recovery"></pre>
+            <div class="dialog-actions">
+                <button type="button" data-close>Close</button>
+                <button type="submit" class="primary" id="tfa-submit"></button>
+            </div>
+        </form>
+    </dialog>
     <div class="toast" id="toast" role="status" hidden></div>
 <?php else : ?>
 
@@ -642,6 +802,9 @@ unset($_SESSION['error']);
             <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
             <?php if ($passwordHash !== '') : ?>
                 <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required autofocus>
+                <?php if (($config['PHEDITOR_TOTP_SECRET'] ?? '') !== '') : ?>
+                    <input type="text" name="code" placeholder="Authenticator or recovery code" aria-label="Authenticator or recovery code" autocomplete="one-time-code" required>
+                <?php endif; ?>
                 <button type="submit" class="primary" name="action" value="login">Log in</button>
             <?php elseif ($setupCode !== '') : ?>
                 <p>Copy <b>PHEDITOR_SETUP_CODE</b> from <b><?= htmlspecialchars(basename($configFile)) ?></b> on your server.</p>

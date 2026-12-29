@@ -25,6 +25,7 @@
         "@codemirror/theme-one-dark": "^6.1.2",
         "@codemirror/view": "^6.36.0",
         "codemirror": "^6.0.1",
+        "qrcode-generator": "^1.4.4",
         "esbuild": "^0.25.0"
     },
     "engines": {
