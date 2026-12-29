@@ -151,16 +151,6 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         });
     };
 
-    const filter = () => {
-        const query = element('search').value.trim().toLowerCase();
-
-
-        [...element('tree').querySelectorAll('li')].reverse().forEach((item) => {
-            const matches = item.firstChild.textContent.toLowerCase().includes(query);
-
-            item.hidden = !matches && !item.querySelector('li:not([hidden])');
-        });
-    };
     const placeMenu = (x, y) => {
         const menu = element('context-menu');
 
@@ -244,7 +234,6 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
 
                 return item;
             }));
-            filter();
         } catch (error) {
             notify(error.message, true);
         }
@@ -394,7 +383,6 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     element('goto-file').addEventListener('click', quickOpen);
     element('history').addEventListener('click', () => openHistory(tabs.current()));
 
-    element('search').addEventListener('input', filter);
 
     element('password').addEventListener('click', () => {
         const dialog = element('password-dialog');

@@ -37,7 +37,6 @@
     "trash": "Trash",
     "activity": "Activity",
     "close": "Close",
-    "filter": "Filter open folders…",
     "search": "Search",
     "terminal": "Terminal",
     "files": "Files",
@@ -280,5 +279,6 @@
     "extract_exists": "Already exists, nothing was extracted: {name}",
     "extract_failed": "Unable to extract the archive.",
     "event_extract": "Extract",
+    "account": "Account",
     "more": "More"
 }

@@ -580,28 +580,28 @@ unset($_SESSION['error']);
             <?= languagePicker($languages, $language) ?>
             <button type="button" class="ghost" popovertarget="help" title="<?= e('shortcuts') ?>">?</button>
             <button type="button" class="ghost" id="theme-toggle">◐</button>
-            <button type="button" class="ghost" id="password" <?= $hidden('changepassword') ?>><?= e('password') ?></button>
-            <button type="button" class="ghost" id="two-factor" title="<?= e('two_factor') ?>" <?= $hidden('changepassword') ?>>2FA</button>
-            <button type="button" class="ghost danger" id="logout"><?= e('logout') ?></button>
+            <button type="button" class="ghost" popovertarget="account-menu"><?= e('account') ?> ▾</button>
         </div>
     </header>
 
     <div id="file-menu" popover>
-        <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide"><?= e('goto_file') ?> <kbd>P</kbd></button>
-        <button type="button" id="find-open" data-key="KeyF" popovertarget="file-menu" popovertargetaction="hide"><?= e('search_files') ?> <kbd>F</kbd></button>
-        <hr>
         <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('new_file') ?> <kbd>N</kbd></button>
         <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>><?= e('new_dir') ?></button>
         <button type="button" data-action="upload" data-key="KeyU" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>><?= e('upload_file') ?> <kbd>U</kbd></button>
-        <hr>
+        <hr <?= $hidden('newfile', 'newdir', 'uploadfile') ?>>
         <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('save') ?> <kbd>S</kbd></button>
         <button type="button" id="reindent" data-key="KeyI" title="Shift+Alt+F" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('editfile') ?>><?= e('reindent') ?> <kbd>I</kbd></button>
         <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('history') ?> <kbd>H</kbd></button>
         <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('reopen') ?> <kbd>O</kbd></button>
         <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('close') ?> <kbd>C</kbd></button>
+    </div>
+
+    <div id="account-menu" popover>
+        <button type="button" id="password" popovertarget="account-menu" popovertargetaction="hide" <?= $hidden('changepassword') ?>><?= e('password') ?></button>
+        <button type="button" id="two-factor" title="<?= e('two_factor') ?>" popovertarget="account-menu" popovertargetaction="hide" <?= $hidden('changepassword') ?>>2FA</button>
+        <button type="button" id="activity" popovertarget="account-menu" popovertargetaction="hide"><?= e('activity') ?></button>
         <hr>
-        <button type="button" id="trash" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile') ?>><?= e('trash') ?></button>
-        <button type="button" id="activity" popovertarget="file-menu" popovertargetaction="hide"><?= e('activity') ?></button>
+        <button type="button" class="danger" id="logout" popovertarget="account-menu" popovertargetaction="hide"><?= e('logout') ?></button>
     </div>
 
     <div id="context-menu" popover>
@@ -621,7 +621,10 @@ unset($_SESSION['error']);
 
     <main class="workspace" data-token="<?= $_SESSION['token'] ?>">
         <aside class="sidebar" id="sidebar">
-            <input type="search" id="search" placeholder="<?= e('filter') ?>" aria-label="<?= e('filter') ?>" dir="auto">
+            <div class="sidebar-tools">
+                <button type="button" id="goto-file"><?= e('goto_file') ?></button>
+                <button type="button" id="find-open"><?= e('search_files') ?></button>
+            </div>
             <nav class="files" aria-label="<?= e('files') ?>" dir="ltr">
                 <button type="button" class="ghost folder" id="root">/</button>
                 <ul id="tree"></ul>
@@ -650,6 +653,7 @@ unset($_SESSION['error']);
                 <p id="find-status" role="status"></p>
                 <ul id="find-results"></ul>
             </section>
+            <button type="button" class="ghost" id="trash" <?= $hidden('deletefile') ?>><?= e('trash') ?></button>
         </aside>
 
         <div class="content">

@@ -112,12 +112,20 @@ h1 {
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
 }
 
-#file-menu {
+#file-menu,
+#account-menu {
     inset: 2.75rem auto auto;
-    inset-inline-start: 8rem;
     width: 14rem;
     margin: 0;
     padding: 0.35rem;
+}
+
+#file-menu {
+    inset-inline-start: 8rem;
+}
+
+#account-menu {
+    inset-inline-end: 0.5rem;
 }
 
 #context-menu {
@@ -128,6 +136,7 @@ h1 {
 }
 
 #file-menu button,
+#account-menu button,
 #context-menu button {
     display: flex;
     justify-content: space-between;
@@ -136,6 +145,8 @@ h1 {
 }
 
 #file-menu hr,
+
+#account-menu hr,
 #context-menu hr {
     border: 0;
     border-top: 1px solid var(--border);
@@ -751,9 +762,23 @@ dialog h2 {
 #quick-status:empty {
     display: none;
 }
-.sidebar.finding > #search,
-.sidebar.finding > .files {
+.sidebar.finding > .files,
+.sidebar.finding > #trash {
     display: none;
+}
+
+.sidebar-tools {
+    display: flex;
+    gap: 0.35rem;
+}
+
+.sidebar-tools button {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 0.35rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .find,

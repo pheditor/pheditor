@@ -94,7 +94,7 @@ export function setupShortcuts(actions) {
             return;
         }
 
-        document.querySelectorAll('#file-menu:popover-open, #context-menu:popover-open').forEach((menu) => menu.hidePopover());
+        document.querySelectorAll('#file-menu:popover-open, #account-menu:popover-open, #context-menu:popover-open').forEach((menu) => menu.hidePopover());
 
         binding.run(event);
     }, true);
