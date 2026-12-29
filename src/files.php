@@ -14,6 +14,13 @@ const PHEDITOR_SEARCH_MAX_SECONDS = 10;
 const PHEDITOR_SEARCH_MAX_QUERY = 1000;
 
 /**
+ * Tells whether a path is the base itself or lies inside it, ignoring letter case.
+ */
+function isWithin(string $path, string $base): bool
+{
+    return stripos($path . DIRECTORY_SEPARATOR, $base . DIRECTORY_SEPARATOR) === 0;
+}
+/**
  * Resolves a relative path inside the root, or null when it is missing or off limits.
  *
  * @param array{root: string, data: string, revisions: int, protected: list<string|false>, ignore: list<array{0: string, 1: bool}>} $settings
@@ -35,11 +42,14 @@ function resolvePath(array $settings, string $relative): ?string
     }
 
     $resolved = str_replace(DIRECTORY_SEPARATOR, '/', substr($path, strlen($prefix)));
-    $data = realpath($settings['data']);
-    $inData = $data !== false && str_starts_with($path . DIRECTORY_SEPARATOR, $data . DIRECTORY_SEPARATOR);
+    foreach (array_filter([...$settings['protected'], realpath($settings['data'])]) as $guarded) {
 
+        if (isWithin($path, $guarded)) {
+            return null;
+        }
+    }
 
-    if ($inData || in_array($path, $settings['protected'], true) || ($path !== $root && preg_match($forbidden, $resolved) === 1)) {
+    if ($path !== $root && preg_match($forbidden, $resolved) === 1) {
         return null;
     }
 
@@ -467,9 +477,14 @@ function revisionDirectory(array $settings, string $path): string
 function backupFile(array $settings, string $path, string $content): void
 {
     $directory = revisionDirectory($settings, $path);
+    $fresh = !is_dir($settings['data']);
 
     if (!is_dir($directory) && !mkdir($directory, 0750, true)) {
         throw new RuntimeException('Unable to create the backup folder. Nothing was saved.');
+    }
+
+    if ($fresh) {
+        file_put_contents($settings['data'] . '/.htaccess', "Require all denied\n");
     }
 
     $revision = $directory . '/' . (new DateTime())->format('Ymd-His-u') . '.php';
@@ -759,7 +774,7 @@ function changeEntry(array $settings, string $action, string $relative, array $i
     }
 
     foreach ([...$settings['protected'], realpath($settings['data'])] as $protected) {
-        if ($protected !== false && str_starts_with($protected, $path . DIRECTORY_SEPARATOR)) {
+        if ($protected !== false && stripos($protected, $path . DIRECTORY_SEPARATOR) === 0) {
             throw new RuntimeException('This folder contains protected files.');
         }
     }

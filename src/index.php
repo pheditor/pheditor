@@ -16,8 +16,11 @@ PHEDITOR_ASSET;
 const PHEDITOR_CONFIG_GUARD = '<?php exit; ?>';
 const PHEDITOR_CONFIG_HEADER = '# Pheditor settings';
 const PHEDITOR_SESSION_IDLE = 7200;
+const PHEDITOR_SESSION_LIFETIME = 43200;
 const PHEDITOR_MAX_ATTEMPTS = 5;
+const PHEDITOR_MAX_TOTAL_ATTEMPTS = 50;
 const PHEDITOR_LOCK_SECONDS = 900;
+const PHEDITOR_MIN_PASSWORD = 12;
 
 /**
  * Reads the env-style config file, letting real environment variables override it.
@@ -35,7 +38,7 @@ function readConfig(string $file): array
         }
     }
 
-    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS', 'PHEDITOR_TERMINAL_COMMANDS'] as $key) {
+    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ALLOW_HTTP', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS', 'PHEDITOR_TERMINAL_COMMANDS'] as $key) {
         $value = getenv($key);
 
         if ($value !== false) {
@@ -67,6 +70,9 @@ function configTemplate(): array
         '',
         '# Comma separated IP addresses allowed to open Pheditor. Empty means everyone.',
         '# PHEDITOR_ALLOWED_IPS=',
+        '',
+        '# Set to 1 to allow signing in over plain HTTP from other computers (not recommended).',
+        '# PHEDITOR_ALLOW_HTTP=0',
         '',
         '# Comma separated permissions. Empty means all of them (movefile is not available yet).',
         '# PHEDITOR_PERMISSIONS=' . implode(',', PHEDITOR_PERMISSIONS),
@@ -139,8 +145,8 @@ function setPassword(string $file): int
         fwrite(STDOUT, PHP_EOL);
     }
 
-    if (strlen($password) < 8) {
-        fwrite(STDERR, 'The password must be at least 8 characters.' . PHP_EOL);
+    if (strlen($password) < PHEDITOR_MIN_PASSWORD) {
+        fwrite(STDERR, 'The password must be at least ' . PHEDITOR_MIN_PASSWORD . ' characters.' . PHP_EOL);
 
         return 1;
     }
@@ -165,7 +171,7 @@ function setPassword(string $file): int
 /**
  * Counts a login attempt and tells whether it is still within the limit.
  */
-function allowLoginAttempt(string $file): bool
+function allowLoginAttempt(string $file, int $limit = PHEDITOR_MAX_ATTEMPTS): bool
 {
     $handle = fopen($file, 'c+');
 
@@ -178,7 +184,7 @@ function allowLoginAttempt(string $file): bool
 
     $recent = time() - filemtime($file) < PHEDITOR_LOCK_SECONDS;
     $attempts = $recent ? (int) stream_get_contents($handle) : 0;
-    $allowed = $attempts < PHEDITOR_MAX_ATTEMPTS;
+    $allowed = $attempts < $limit;
 
     if ($allowed) {
 
@@ -208,7 +214,14 @@ function redirectToSelf(): never
 function logIn(string $passwordHash): never
 {
     session_regenerate_id(true);
-    $_SESSION = ['auth' => hash('sha256', $passwordHash), 'seen' => time(), 'token' => bin2hex(random_bytes(32))];
+    $_SESSION = [
+
+        'auth' => hash('sha256', $passwordHash),
+        'agent' => hash('sha256', $_SERVER['HTTP_USER_AGENT'] ?? ''),
+        'since' => time(),
+        'seen' => time(),
+        'token' => bin2hex(random_bytes(32)),
+    ];
     redirectToSelf();
 }
 
@@ -237,8 +250,8 @@ function changePassword(string $configFile, string $passwordHash, string $attemp
 
     unlink($attemptsFile);
 
-    if (!is_string($password) || strlen($password) < 8) {
-        return ['error' => 'The password must be at least 8 characters.'];
+    if (!is_string($password) || strlen($password) < PHEDITOR_MIN_PASSWORD) {
+        return ['error' => 'The password must be at least ' . PHEDITOR_MIN_PASSWORD . ' characters.'];
     }
 
     $newHash = password_hash($password, PASSWORD_DEFAULT);
@@ -263,6 +276,7 @@ if (PHP_SAPI === 'cli') {
     fwrite(STDERR, 'Usage: php pheditor.php password' . PHP_EOL);
     exit(1);
 }
+ini_set('display_errors', '0');
 
 $nonce = base64_encode(random_bytes(16));
 
@@ -282,12 +296,19 @@ if ($allowedIps !== [] && !in_array($ip, $allowedIps, true)) {
     http_response_code(403);
     exit('Your IP address is not allowed to access this page.');
 }
+$secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+
+if (!$secure && !in_array($ip, ['127.0.0.1', '::1'], true) && ($config['PHEDITOR_ALLOW_HTTP'] ?? '') !== '1') {
+    http_response_code(403);
+    exit('HTTPS is required. Set PHEDITOR_ALLOW_HTTP=1 in the config file to allow plain HTTP.');
+}
 
 ini_set('session.use_strict_mode', '1');
 session_name('pheditor_' . substr(hash('sha256', __FILE__), 0, 8));
 session_set_cookie_params([
     'path' => rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/',
-    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'secure' => $secure,
     'httponly' => true,
     'samesite' => 'Strict',
 ]);
@@ -297,6 +318,9 @@ $passwordHash = $config['PHEDITOR_PASSWORD_HASH'] ?? '';
 $fingerprint = hash('sha256', $passwordHash);
 $authenticated = $passwordHash !== ''
     && hash_equals($fingerprint, $_SESSION['auth'] ?? '')
+    && hash_equals(hash('sha256', $_SERVER['HTTP_USER_AGENT'] ?? ''), $_SESSION['agent'] ?? '')
+
+    && time() - ($_SESSION['since'] ?? 0) < PHEDITOR_SESSION_LIFETIME
     && time() - ($_SESSION['seen'] ?? 0) < PHEDITOR_SESSION_IDLE;
 
 
@@ -373,7 +397,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectToSelf();
     } elseif (!in_array($action, ['login', 'setup'], true)) {
         $error = 'Unknown action.';
-    } elseif (!allowLoginAttempt($attemptsFile)) {
+    } elseif (!allowLoginAttempt($attemptsFile) || !allowLoginAttempt(sys_get_temp_dir() . '/pheditor-total-' . hash('sha256', __FILE__), PHEDITOR_MAX_TOTAL_ATTEMPTS)) {
         $error = 'Too many attempts. Try again in 15 minutes.';
     } elseif ($action === 'login' && $passwordHash !== '') {
         if (password_verify($password, $passwordHash)) {
@@ -388,8 +412,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!is_string($code) || !hash_equals($setupCode, trim($code))) {
 
             $error = 'The setup code is not correct.';
-        } elseif (strlen($password) < 8) {
-            $error = 'The password must be at least 8 characters.';
+        } elseif (strlen($password) < PHEDITOR_MIN_PASSWORD) {
+            $error = 'The password must be at least ' . PHEDITOR_MIN_PASSWORD . ' characters.';
         } elseif ($password !== ($_POST['confirmation'] ?? '')) {
             $error = 'The passwords do not match.';
         } else {
@@ -550,8 +574,8 @@ unset($_SESSION['error']);
         <h2 id="password-title">Change password</h2>
         <form method="dialog">
             <input type="password" name="current" placeholder="Current password" aria-label="Current password" autocomplete="current-password" required>
-            <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="8" required>
-            <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="8" required>
+            <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+            <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
             <div class="dialog-actions">
                 <button type="button" data-close>Cancel</button>
                 <button value="change" class="primary">Change</button>
@@ -622,8 +646,8 @@ unset($_SESSION['error']);
             <?php elseif ($setupCode !== '') : ?>
                 <p>Copy <b>PHEDITOR_SETUP_CODE</b> from <b><?= htmlspecialchars(basename($configFile)) ?></b> on your server.</p>
                 <input type="password" name="code" placeholder="Setup code" aria-label="Setup code" autocomplete="one-time-code" required autofocus>
-                <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="8" required>
-                <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="8" required>
+                <input type="password" name="password" placeholder="New password" aria-label="New password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
+                <input type="password" name="confirmation" placeholder="Confirm password" aria-label="Confirm password" autocomplete="new-password" minlength="<?= PHEDITOR_MIN_PASSWORD ?>" required>
                 <button type="submit" class="primary" name="action" value="setup">Set password</button>
             <?php else : ?>
                 <p>The config file cannot be written. Make this folder writable for PHP and reload the page.</p>
