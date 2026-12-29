@@ -264,5 +264,6 @@
     "run_failed": "{command}: unable to run.",
     "output_truncated": "[output truncated]",
     "command_stopped": "[stopped: time or output limit reached]",
-    "exit_code": "[exit code {code}]"
+    "exit_code": "[exit code {code}]",
+    "more": "More"
 }

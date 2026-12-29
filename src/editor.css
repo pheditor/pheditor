@@ -120,16 +120,34 @@ h1 {
     padding: 0.35rem;
 }
 
-#file-menu button {
+#context-menu {
+    inset: auto;
+    width: 13rem;
+    margin: 0;
+    padding: 0.35rem;
+}
+
+#file-menu button,
+#context-menu button {
     display: flex;
     justify-content: space-between;
     width: 100%;
     border: 0;
 }
 
-#file-menu hr {
+#file-menu hr,
+#context-menu hr {
     border: 0;
     border-top: 1px solid var(--border);
+}
+
+#context-menu[data-kind="root"] [data-not~="root"],
+#context-menu[data-kind="folder"] [data-not~="folder"],
+#context-menu[data-kind="file"] [data-not~="file"],
+#context-menu[data-kind="folder"]:not(.expanded) .extra,
+#context-menu.expanded #context-more {
+    display: none;
+
 }
 
 #help {
@@ -196,6 +214,11 @@ h1 {
     position: absolute;
     top: 0;
     right: 0;
+}
+.tree-more {
+    position: absolute;
+    top: 0;
+    right: 2.5rem;
 }
 
 .content {

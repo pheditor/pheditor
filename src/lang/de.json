@@ -295,5 +295,6 @@
     "cm.Selection deleted": "Auswahl gelöscht",
     "cm.Folded lines": "Eingeklappte Zeilen",
     "cm.Unfolded lines": "Ausgeklappte Zeilen",
-    "cm.$ unchanged lines": "$ unveränderte Zeilen"
+    "cm.$ unchanged lines": "$ unveränderte Zeilen",
+    "more": "Mehr"
 }

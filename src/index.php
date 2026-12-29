@@ -589,7 +589,6 @@ unset($_SESSION['error']);
     <div id="file-menu" popover>
         <button type="button" id="goto-file" data-key="KeyP" popovertarget="file-menu" popovertargetaction="hide"><?= e('goto_file') ?> <kbd>P</kbd></button>
         <button type="button" id="find-open" data-key="KeyF" popovertarget="file-menu" popovertargetaction="hide"><?= e('search_files') ?> <kbd>F</kbd></button>
-
         <hr>
         <button type="button" data-action="create" data-key="KeyN" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('new_file') ?> <kbd>N</kbd></button>
         <button type="button" data-action="mkdir" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>><?= e('new_dir') ?></button>
@@ -597,19 +596,27 @@ unset($_SESSION['error']);
         <hr>
         <button type="button" id="save" data-key="KeyS" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('save') ?> <kbd>S</kbd></button>
         <button type="button" id="reindent" data-key="KeyI" title="Shift+Alt+F" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('editfile') ?>><?= e('reindent') ?> <kbd>I</kbd></button>
-        <button type="button" data-action="delete" data-key="KeyD" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>><?= e('delete') ?> <kbd>D</kbd></button>
-        <button type="button" data-action="rename" data-key="KeyR" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>><?= e('rename') ?> <kbd>R</kbd></button>
-        <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('reopen') ?> <kbd>O</kbd></button>
         <button type="button" id="history" data-key="KeyH" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('history') ?> <kbd>H</kbd></button>
+        <button type="button" id="reopen" data-key="KeyO" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('reopen') ?> <kbd>O</kbd></button>
+        <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('close') ?> <kbd>C</kbd></button>
         <hr>
-        <button type="button" id="download" popovertarget="file-menu" popovertargetaction="hide"><?= e('download') ?></button>
-        <button type="button" id="move" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>><?= e('move') ?></button>
-        <button type="button" id="copy" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('copy') ?></button>
         <button type="button" id="trash" popovertarget="file-menu" popovertargetaction="hide" <?= $hidden('deletefile') ?>><?= e('trash') ?></button>
         <button type="button" id="activity" popovertarget="file-menu" popovertargetaction="hide"><?= e('activity') ?></button>
+    </div>
 
-        <hr>
-        <button type="button" id="close" data-key="KeyC" popovertarget="file-menu" popovertargetaction="hide" disabled><?= e('close') ?> <kbd>C</kbd></button>
+    <div id="context-menu" popover>
+        <button type="button" data-action="create" data-not="file" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('new_file') ?></button>
+        <button type="button" data-action="mkdir" data-not="file" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('newdir') ?>><?= e('new_dir') ?></button>
+        <button type="button" data-action="upload" data-not="file" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('uploadfile') ?>><?= e('upload_file') ?></button>
+        <hr data-not="file">
+        <button type="button" data-action="rename" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('renamefile', 'renamedir') ?>><?= e('rename') ?> <kbd>F2</kbd></button>
+        <button type="button" id="download" class="extra" popovertarget="context-menu" popovertargetaction="hide"><?= e('download') ?></button>
+        <button type="button" id="move" class="extra" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>><?= e('move') ?></button>
+        <button type="button" id="copy" class="extra" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('copy') ?></button>
+        <button type="button" id="context-more" data-not="file root"><?= e('more') ?> <span>▾</span></button>
+        <hr data-not="root">
+
+        <button type="button" class="danger" data-action="delete" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('deletefile', 'deletedir') ?>><?= e('delete') ?> <kbd>Del</kbd></button>
     </div>
 
     <main class="workspace" data-token="<?= $_SESSION['token'] ?>">
@@ -619,6 +626,7 @@ unset($_SESSION['error']);
                 <button type="button" class="ghost folder" id="root">/</button>
                 <ul id="tree"></ul>
                 <button type="button" class="ghost refresh" id="refresh" title="<?= e('refresh') ?>">↻</button>
+                <button type="button" class="ghost tree-more" id="tree-actions" title="<?= e('more') ?>" aria-label="<?= e('more') ?>">⋯</button>
             </nav>
             <section class="find" id="find-panel" aria-label="<?= e('search_files') ?>" hidden>
                 <div class="find-head">

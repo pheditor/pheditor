@@ -295,5 +295,6 @@
     "cm.Selection deleted": "متن انتخاب‌شده حذف شد",
     "cm.Folded lines": "سطرهای جمع‌شده",
     "cm.Unfolded lines": "سطرهای بازشده",
-    "cm.$ unchanged lines": "$ سطر بدون تغییر"
+    "cm.$ unchanged lines": "$ سطر بدون تغییر",
+    "more": "بیشتر"
 }

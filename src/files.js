@@ -158,14 +158,30 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             item.hidden = !matches && !item.querySelector('li:not([hidden])');
         });
     };
-    const showMenu = ({ buttons }) => {
-        const show = () => element('file-menu').showPopover();
+    const placeMenu = (x, y) => {
+        const menu = element('context-menu');
+
+        menu.style.left = `${Math.max(Math.min(x, innerWidth - menu.offsetWidth - 8), 8)}px`;
+        menu.style.top = `${Math.max(Math.min(y, innerHeight - menu.offsetHeight - 8), 8)}px`;
+    };
+    const openContextMenu = (x, y) => {
+        const menu = element('context-menu');
+        const kind = selected.folder ? 'folder' : 'file';
+
+        menu.dataset.kind = selected.path === '' ? 'root' : kind;
+        menu.classList.remove('expanded');
+        menu.showPopover();
+        placeMenu(x, y);
+    };
+    const showMenu = ({ buttons, clientX, clientY }) => {
+        const show = () => openContextMenu(clientX, clientY);
 
         if (buttons) {
             addEventListener('pointerup', () => setTimeout(show), { once: true });
         } else {
             show();
         }
+
     };
     const renderDirectory = async (list, path) => {
         try {
@@ -210,6 +226,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
                 });
                 button.addEventListener('contextmenu', (event) => {
                     event.preventDefault();
+                    event.stopPropagation();
                     select(entry);
                     showMenu(event);
                 });
@@ -318,6 +335,22 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     });
 
     element('root').addEventListener('click', () => select({ path: '', folder: true }));
+    document.querySelector('.files').addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        select({ path: '', folder: true });
+        showMenu(event);
+    });
+    element('tree-actions').addEventListener('click', ({ currentTarget }) => {
+        const { left, bottom } = currentTarget.getBoundingClientRect();
+
+        openContextMenu(left, bottom);
+    });
+    element('context-more').addEventListener('click', () => {
+        const menu = element('context-menu');
+
+        menu.classList.add('expanded');
+        placeMenu(parseFloat(menu.style.left), parseFloat(menu.style.top));
+    });
 
     const openUpload = setupUpload({
         token,
