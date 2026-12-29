@@ -461,6 +461,16 @@ function replaceInFile(array $settings, string $relative, array $input): array
     $content = empty($input['regex'])
         ? preg_replace_callback($pattern, fn (): string => $replacement, $text, -1, $count)
         : preg_replace($pattern, $replacement, $text, -1, $count);
+
+    if ($content === null) {
+        throw new RuntimeException('The pattern is too complex for this file.');
+    }
+
+    $content = encodeContent($content, $encoding);
+
+    return ['count' => $count, 'hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '')];
+}
+
 /**
  * Lists the revision files of a folder, oldest first, without treating its path as a pattern.
  *
@@ -473,16 +483,6 @@ function revisionFiles(string $directory): array
 
     return array_values(array_map(fn (string $name): string => "{$directory}/{$name}", $revisions));
 }
-
-    if ($content === null) {
-        throw new RuntimeException('The pattern is too complex for this file.');
-    }
-
-    $content = encodeContent($content, $encoding);
-
-    return ['count' => $count, 'hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '')];
-}
-
 /**
  * Returns the folder that holds the revisions of a file.
  */
