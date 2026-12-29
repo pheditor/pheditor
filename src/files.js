@@ -1,6 +1,7 @@
 import { languageFor } from './languages.js';
 import { setupUpload } from './upload.js';
 import { setupHistory } from './history.js';
+import { setupTerminal } from './terminal.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -325,6 +326,7 @@ export function startFiles({ view, createState, extensions, onOpen }) {
         },
     });
     const openHistory = setupHistory({ view, request, notify, extensions });
+    setupTerminal({ request });
 
     element('history').addEventListener('click', () => openHistory(file.path));
 

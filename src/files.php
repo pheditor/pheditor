@@ -459,6 +459,9 @@ function handleFileRequest(array $settings, array $input): array
     if ($action === 'list') {
         return ['entries' => listDirectory($settings, $path)];
     }
+    if ($action === 'terminal') {
+        return runTerminal($settings, $input);
+    }
     if (in_array($action, ['create', 'mkdir', 'upload'], true)) {
         return createEntry($settings, $action, $path, $input);
     }

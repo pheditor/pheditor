@@ -50,6 +50,18 @@ For using local assets follow these steps:
 
 ---
 
+## Terminal
+
+The only built-in commands are `help`, `pwd`, `cd`, `ls`, `cat`, `clear` and `exit`. They are read-only, run entirely in PHP and see only what the file tree shows.
+
+More commands can be allowed in the config file or as an environment variable. The list is empty by default:
+`PHEDITOR_TERMINAL_COMMANDS=php -v,df -h`
+
+Only the exact command with exactly these arguments can run; wildcards are not supported. These commands run through `proc_open` without a shell, in the root folder, and are **not** restricted by `.pheditorignore`. Never add a command that runs code from files the editor can change, such as `composer test` or `npm run build`.
+
+Remove `terminal` from `PHEDITOR_PERMISSIONS` to disable the terminal.
+
+---
 ## Security Model
 
 Pheditor is a **single-admin tool**, conceptually similar to a local code editor (e.g. VSCode) exposed over HTTP for remote convenience. It intentionally allows creating, editing, and uploading files of any type — **including `.php` files** — because that is the core purpose of a code/file editor. This is a deliberate design decision, not an oversight: a file editor that couldn't edit or upload PHP files would not be useful for editing PHP projects.

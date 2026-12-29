@@ -134,8 +134,18 @@ function setSidebar(open) {
 function toggleTerminal() {
     const panel = element('terminal');
 
+    if (element('terminal-toggle').hidden) {
+        return;
+    }
+
     panel.hidden = !panel.hidden;
     element('terminal-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+
+    if (panel.hidden) {
+        view.focus();
+    } else {
+        element('terminal-input').focus();
+    }
 }
 
 /**

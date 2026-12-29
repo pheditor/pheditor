@@ -35,7 +35,7 @@ function readConfig(string $file): array
         }
     }
 
-    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS'] as $key) {
+    foreach (['PHEDITOR_PASSWORD_HASH', 'PHEDITOR_ALLOWED_IPS', 'PHEDITOR_ROOT', 'PHEDITOR_DATA_DIR', 'PHEDITOR_MAX_REVISIONS', 'PHEDITOR_PERMISSIONS', 'PHEDITOR_TERMINAL_COMMANDS'] as $key) {
         $value = getenv($key);
 
         if ($value !== false) {
@@ -68,8 +68,13 @@ function configTemplate(): array
         '# Comma separated IP addresses allowed to open Pheditor. Empty means everyone.',
         '# PHEDITOR_ALLOWED_IPS=',
         '',
-        '# Comma separated permissions. Empty means all of them (terminal and movefile are not available yet).',
+        '# Comma separated permissions. Empty means all of them (movefile is not available yet).',
         '# PHEDITOR_PERMISSIONS=' . implode(',', PHEDITOR_PERMISSIONS),
+        '',
+        '# Comma separated commands the terminal may run besides its built-in ones. Empty means none.',
+        '# Only the exact command with exactly these arguments can run; wildcards are not supported.',
+        '# They run on the server with the permissions of PHP, so add only what you trust.',
+        '# PHEDITOR_TERMINAL_COMMANDS=php -v,df -h',
         '',
 
         '# The location of this file can only be changed with the PHEDITOR_CONFIG environment variable.',
@@ -346,7 +351,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_T
             'protected' => [__FILE__, realpath($configFile)],
             'permissions' => $permissions,
             'ignore' => readIgnoreRules($root),
-        ], $input), JSON_THROW_ON_ERROR));
+            'commands' => terminalCommandList($config['PHEDITOR_TERMINAL_COMMANDS'] ?? ''),
+        ], $input), JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
     } catch (RuntimeException | JsonException $exception) {
         http_response_code(400);
         exit(json_encode(['error' => $exception->getMessage()]));
@@ -459,11 +465,15 @@ unset($_SESSION['error']);
             </div>
             <div id="editor"></div>
             <section class="terminal" id="terminal" aria-label="Terminal" hidden>
-                <pre></pre>
-                <input type="text" aria-label="Terminal command" placeholder="Not available yet" disabled>
+                <pre id="terminal-output" role="log"></pre>
+                <label class="prompt">
+
+                    <span id="terminal-cwd">/ $</span>
+                    <input type="text" id="terminal-input" aria-label="Terminal command" placeholder="Type help" autocomplete="off" autocapitalize="off" spellcheck="false">
+                </label>
             </section>
             <footer class="statusbar">
-                <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false">&gt;_ Terminal</button>
+                <button type="button" class="ghost" id="terminal-toggle" aria-controls="terminal" aria-expanded="false" <?= $hidden('terminal') ?>>&gt;_ Terminal</button>
                 <span id="path">/</span>
                 <span class="end" id="cursor"></span>
                 <span>Tab size: 4</span>
@@ -483,6 +493,7 @@ unset($_SESSION['error']);
 
             <dt><kbd>Ctrl / ⌘</kbd> <kbd>B</kbd></dt><dd>Toggle sidebar</dd>
             <dt><kbd>Ctrl</kbd> <kbd>Alt / ⌥</kbd> <kbd>L</kbd></dt><dd>Toggle terminal</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Terminal history</dd>
         </dl>
         <button type="button" popovertarget="help" popovertargetaction="hide">Close</button>
     </div>

@@ -254,13 +254,39 @@ h1 {
     padding: 0.5rem;
     overflow: auto;
     color: #ccc;
+    font-family: ui-monospace, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.terminal .command {
+    color: var(--accent);
+}
+
+.terminal .error {
+    color: #ff6b6f;
+}
+
+.prompt {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: 0.5rem;
+    border-top: 1px solid var(--border);
+    background: #1b2226;
+    color: var(--accent);
+    font-family: ui-monospace, monospace;
 }
 
 .terminal input {
-    border-width: 1px 0 0;
+
+    flex: 1;
+    min-width: 0;
+    border: 0;
     border-radius: 0;
-    background: #1b2226;
+    background: transparent;
     color: #fff;
+    font-family: ui-monospace, monospace;
 }
 
 .statusbar {

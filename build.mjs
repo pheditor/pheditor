@@ -31,10 +31,11 @@ async function build() {
     const asset = (extension) => outputFiles.find((file) => file.path.endsWith(extension)).text.trimEnd();
     const reloadScript = dev ? `\nnew EventSource('${reloadUrl}').onmessage = () => location.reload();` : '';
 
-    const files = (await readFile('src/files.php', 'utf8')).replace(/^<\?php\s+declare\(strict_types=1\);\s*/, '');
+    const sources = await Promise.all(['src/files.php', 'src/terminal.php'].map((file) => readFile(file, 'utf8')));
+    const backend = sources.map((source) => source.replace(/^<\?php\s+declare\(strict_types=1\);\s*/, '').trimEnd()).join('\n\n');
 
     let output = (await readFile('src/index.php', 'utf8'))
-        .replace('/* __PHEDITOR_FILES__ */', () => files.trimEnd())
+        .replace('/* __PHEDITOR_FILES__ */', () => backend)
         .replace('__PHEDITOR_CSS__', () => asset('.css'))
         .replace('__PHEDITOR_JS__', () => asset('.js') + reloadScript);
 
