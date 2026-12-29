@@ -6,6 +6,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { startFiles } from './files.js';
+import { indentGuides } from './indent-guides.js';
 import { indentExtension, setupIndentMenu, showIndent } from './indent.js';
 import { languageFor } from './languages.js';
 import { applyLint, lintExtension, setupLintToggle } from './lint.js';
@@ -54,6 +55,7 @@ function createState(doc = '', path = '', { plain = false, binary = false } = {}
             basicSetup,
             keymap.of([indentWithTab]),
             indentExtension(doc),
+            indentGuides,
             EditorState.readOnly.of(path === ''),
             EditorView.lineWrapping,
             plain ? [] : languageFor(path).extension(),
@@ -87,6 +89,7 @@ function viewerExtensions(path) {
         EditorState.readOnly.of(true),
         EditorState.tabSize.of(4),
         EditorView.lineWrapping,
+        indentGuides,
         languageFor(path).extension(),
         isDark() ? oneDark : [],
         EditorView.cspNonce.of(nonce),
