@@ -649,12 +649,15 @@ dialog h2 {
 #upload-list .failed small {
     color: #e5484d;
 }
-#history-dialog {
+#history-dialog,
+
+#compare-dialog {
     width: min(72rem, calc(100vw - 2rem));
     height: min(44rem, calc(100dvh - 2rem));
 }
 
-#history-dialog[open] {
+#history-dialog[open],
+#compare-dialog[open] {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -676,18 +679,21 @@ dialog h2 {
     color: var(--muted);
 }
 
-#history-diff {
+#history-diff,
+#compare-diff {
     flex: 1;
     min-height: 0;
     border: 1px solid var(--border);
 }
 
-#history-diff .cm-mergeView {
+#history-diff .cm-mergeView,
+#compare-diff .cm-mergeView {
     height: 100%;
     overflow: auto;
 }
 
-#history-diff .cm-editor {
+#history-diff .cm-editor,
+#compare-diff .cm-editor {
     height: auto;
 }
 

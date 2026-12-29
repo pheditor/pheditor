@@ -265,5 +265,20 @@
     "output_truncated": "[output truncated]",
     "command_stopped": "[stopped: time or output limit reached]",
     "exit_code": "[exit code {code}]",
+    "draft_title": "Restore unsaved changes?",
+    "draft_message": "{path}: a draft from {time} was found.",
+    "draft_restore": "Restore draft",
+    "external_title": "The file changed on the server",
+    "external_hint": "Left: server version. Right: yours. Use the arrows to take server changes, then apply.",
+    "external_server": "Use server version",
+
+    "external_apply": "Apply merge",
+    "external_reloaded": "{path} was reloaded from the server.",
+    "will_extract": "will be extracted",
+    "extract_invalid": "The archive is invalid, empty or too large.",
+    "extract_denied": "Not allowed in the archive: {name}",
+    "extract_exists": "Already exists, nothing was extracted: {name}",
+    "extract_failed": "Unable to extract the archive.",
+    "event_extract": "Extract",
     "more": "More"
 }

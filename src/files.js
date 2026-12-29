@@ -7,6 +7,8 @@ import { setupQuickOpen } from './quickopen.js';
 import { setupSearch } from './search.js';
 import { setupExtras } from './extras.js';
 import { t } from './i18n.js';
+import { setupCompare } from './compare.js';
+import * as drafts from './drafts.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -118,6 +120,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
         notify,
         ask,
         confirmDiscard,
+        compare: setupCompare(extensions),
         onChange: (path) => path && select({ path, folder: false }),
     });
 
@@ -435,6 +438,10 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
 
     element('logout-dialog').addEventListener('submit', (event) => {
         leaving = event.submitter.value === 'logout';
+
+        if (leaving) {
+            drafts.clear();
+        }
     });
     let modifierHeld = false;
     const trackModifier = ({ ctrlKey, metaKey }) => (modifierHeld = ctrlKey || metaKey);
@@ -451,6 +458,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
 
     select(selected);
     refresh();
+    tabs.recoverDrafts();
 
     return {
         quickOpen,

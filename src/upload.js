@@ -12,6 +12,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
     const input = element('upload-input');
     const maxBytes = Number(dialog.dataset.maxBytes);
     const extensions = dialog.dataset.extensions.split(',');
+    const zipBytes = Number(dialog.dataset.zipBytes);
     let items = [];
     let path = '';
     let running = false;
@@ -46,9 +47,12 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
             const name = document.createElement('span');
             const status = document.createElement('small');
             const bar = document.createElement('progress');
-            const allowed = extensions.includes(file.name.split('.').pop().toLowerCase());
-            const invalid = !allowed || file.size > maxBytes;
-            const item = { file, row, status, bar, invalid, done: false };
+            const extension = file.name.split('.').pop().toLowerCase();
+            const archive = zipBytes > 0 && extension === 'zip' && !extensions.includes('zip');
+            const allowed = archive || extensions.includes(extension);
+            const invalid = !allowed || file.size > (archive ? zipBytes : maxBytes);
+
+            const item = { file, row, status, bar, invalid, archive, done: false };
 
             name.textContent = file.name;
             bar.value = 0;
@@ -58,7 +62,9 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
 
             const size = t('size_kb', { size: Math.ceil(file.size / 1024) });
 
-            setStatus(item, invalid ? t(allowed ? 'too_large' : 'type_not_allowed') : size, invalid);
+            const ready = archive ? `${size} — ${t('will_extract')}` : size;
+
+            setStatus(item, invalid ? t(allowed ? 'too_large' : 'type_not_allowed') : ready, invalid);
         }
 
         update();
@@ -97,7 +103,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
         xhr.onerror = () => reject(new Error(t('network_error')));
         xhr.onabort = () => reject(new Error(t('cancelled')));
 
-        xhr.send(JSON.stringify({ action: 'upload', path, name: item.file.name, content }));
+        xhr.send(JSON.stringify({ action: item.archive ? 'extract' : 'upload', path, name: item.file.name, content }));
     });
 
     const start = async () => {

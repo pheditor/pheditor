@@ -737,7 +737,7 @@ unset($_SESSION['error']);
             </div>
         </form>
     </dialog>
-    <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-extensions="<?= implode(',', editableExtensions()) ?>">
+    <dialog id="upload-dialog" aria-labelledby="upload-title" data-max-bytes="<?= PHEDITOR_MAX_FILE_BYTES ?>" data-zip-bytes="<?= class_exists(ZipArchive::class) ? PHEDITOR_MAX_FORCED_BYTES : 0 ?>" data-extensions="<?= implode(',', editableExtensions()) ?>">
         <h2 id="upload-title"><?= e('upload_files') ?></h2>
         <p><?= e('upload_to') ?> <b id="upload-target" dir="ltr"></b></p>
         <label class="dropzone">
@@ -769,6 +769,17 @@ unset($_SESSION['error']);
             <button type="button" data-close><?= e('close') ?></button>
             <button type="button" class="primary" id="history-restore" disabled><?= e('restore') ?></button>
         </div>
+    </dialog>
+    <dialog id="compare-dialog" aria-labelledby="compare-title">
+        <h2 id="compare-title"><?= e('external_title') ?></h2>
+        <b id="compare-path" dir="ltr"></b>
+        <span><?= e('external_hint') ?></span>
+        <div id="compare-diff" dir="ltr"></div>
+        <form method="dialog" class="dialog-actions">
+            <button value="" autofocus><?= e('cancel') ?></button>
+            <button value="server"><?= e('external_server') ?></button>
+            <button value="apply" class="primary"><?= e('external_apply') ?></button>
+        </form>
     </dialog>
     <dialog id="quick-dialog" aria-label="<?= e('goto_file') ?>">
         <input type="text" id="quick-input" role="combobox" aria-label="<?= e('file_name') ?>" aria-expanded="true" aria-controls="quick-list" placeholder="<?= e('search_by_name') ?>" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false">

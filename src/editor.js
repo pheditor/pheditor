@@ -85,10 +85,10 @@ function createState(doc = '', path = '', { plain = false, binary = false } = {}
  * @returns {Array}
  */
 
-function viewerExtensions(path) {
+function viewerExtensions(path, editable = false) {
     return [
         basicSetup,
-        EditorState.readOnly.of(true),
+        EditorState.readOnly.of(!editable),
         EditorState.tabSize.of(4),
         EditorView.lineWrapping,
         indentGuides,

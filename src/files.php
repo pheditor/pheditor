@@ -877,6 +877,174 @@ function createEntry(array $settings, string $action, string $parent, array $inp
 
     return ['done' => true];
 }
+/**
+ * Extracts an uploaded ZIP into a folder. Every entry is checked before anything is written,
+ * existing files are never replaced and a failed write is rolled back.
+ *
+ * @return array<string, bool>
+ */
+function extractArchive(array $settings, string $parent, array $input): array
+{
+    requirePermission($settings, 'uploadfile');
+
+    if (!class_exists(ZipArchive::class)) {
+        throw new RuntimeException(t('zip_missing'));
+    }
+
+    $root = resolvePath($settings, $parent);
+
+    if ($root === null || !is_dir($root) || !is_writable($root)) {
+        throw new RuntimeException(t('folder_not_writable'));
+    }
+
+    $data = is_string($input['content'] ?? null) ? base64_decode($input['content'], true) : false;
+
+    if ($data === false || strlen($data) > PHEDITOR_MAX_FORCED_BYTES) {
+        throw new RuntimeException(t('extract_invalid'));
+    }
+
+    $temporary = (string) tempnam(sys_get_temp_dir(), 'pheditor');
+    $zip = new ZipArchive();
+    $opened = false;
+
+
+    try {
+        file_put_contents($temporary, $data);
+        $opened = $zip->open($temporary, ZipArchive::RDONLY) === true;
+
+        if (!$opened || $zip->numFiles > 1000) {
+            throw new RuntimeException(t('extract_invalid'));
+        }
+
+        $folders = [];
+        $files = [];
+        $seen = [];
+        $total = 0;
+
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $stat = $zip->statIndex($index);
+
+            if ($stat === false) {
+                throw new RuntimeException(t('extract_invalid'));
+            }
+
+            $name = $stat['name'];
+
+            if (preg_match('#(^|/)(__MACOSX(/|$)|\.DS_Store$)#', $name) === 1) {
+                continue;
+            }
+
+            $isFolder = str_ends_with($name, '/');
+            $parts = explode('/', $isFolder ? substr($name, 0, -1) : $name);
+            $denied = new RuntimeException(t('extract_denied', ['name' => $name]));
+            $relative = '';
+
+
+            foreach ($parts as $position => $part) {
+                $folder = $isFolder || $position < count($parts) - 1;
+
+                // The name pattern also rejects "..", hidden files, backslashes and empty parts.
+                if (preg_match(PHEDITOR_NAME_PATTERN, $part) !== 1 || !isPortableName($part)
+                    || (PHP_OS_FAMILY === 'Windows' && preg_match('/~\d/', $part) === 1)) {
+                    throw $denied;
+                }
+
+                $relative = ltrim("{$relative}/{$part}", '/');
+                $child = ltrim("{$parent}/{$relative}", '/');
+                $target = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+                $key = strtolower($relative);
+
+                if (isWithin($target, $settings['data']) || isIgnored($settings['ignore'], $child, $folder)
+                    || isIgnored($settings['ignore'], relativeToRoot($settings['root'], $target), $folder)) {
+                    throw $denied;
+                }
+
+                // A name may repeat only as the same folder.
+                if (isset($seen[$key]) && (!$folder || $seen[$key] !== $relative . '/')) {
+                    throw $denied;
+                }
+
+                $seen[$key] = $folder ? $relative . '/' : $relative;
+
+                if (file_exists($target) || is_link($target)) {
+                    $existing = resolvePath($settings, $child);
+
+                    if (!$folder || $existing === null || !is_dir($existing)) {
+                        throw new RuntimeException(t('extract_exists', ['name' => $relative]));
+                    }
+
+                } elseif ($folder) {
+                    $folders[$relative] = $target;
+                }
+            }
+
+            if ($isFolder) {
+                continue;
+            }
+
+            $total += $stat['size'];
+
+            if (!isEditable($relative)) {
+                throw $denied;
+            }
+
+            if ($stat['size'] > PHEDITOR_MAX_FORCED_BYTES || $total > PHEDITOR_DOWNLOAD_MAX_BYTES) {
+                throw new RuntimeException(t('extract_invalid'));
+            }
+
+            $files[$target] = [$index, $stat['size']];
+        }
+
+        if ($folders !== []) {
+            requirePermission($settings, 'newdir');
+        }
+
+        if ($files === [] && $folders === []) {
+            throw new RuntimeException(t('extract_invalid'));
+        }
+
+        $created = [];
+
+
+        try {
+            foreach ($folders as $target) {
+                if (!mkdir($target, 0755)) {
+                    throw new RuntimeException(t('extract_failed'));
+                }
+
+                $created[] = $target;
+            }
+
+            foreach ($files as $target => [$index, $size]) {
+                // Reading one byte more than declared exposes a forged size.
+                $content = $zip->getFromIndex($index, $size + 1);
+
+                if ($content === false || strlen($content) !== $size || !writeFileSafely($target, $content)) {
+                    throw new RuntimeException(t('extract_failed'));
+                }
+
+                $created[] = $target;
+            }
+        } catch (RuntimeException $exception) {
+            foreach (array_reverse($created) as $path) {
+                is_dir($path) ? rmdir($path) : unlink($path);
+            }
+
+            throw $exception;
+        }
+
+        return ['done' => true];
+    } finally {
+        if ($opened) {
+            $zip->close();
+        }
+
+
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
+    }
+}
 
 /**
  * Renames or deletes an existing file or folder.
@@ -1262,7 +1430,7 @@ function handleFileRequest(array $settings, array $input): array
     $result = runFileAction($settings, $input);
     $action = $input['action'] ?? '';
 
-    if (in_array($action, ['save', 'replace', 'create', 'mkdir', 'upload', 'rename', 'delete', 'move', 'copy', 'download', 'restore', 'purge', 'terminal'], true)) {
+    if (in_array($action, ['save', 'replace', 'create', 'mkdir', 'upload', 'extract', 'rename', 'delete', 'move', 'copy', 'download', 'restore', 'purge', 'terminal'], true)) {
         $parts = array_filter([$input['path'] ?? null, $input['name'] ?? null, $input['target'] ?? null, $input['command'] ?? null, $result['path'] ?? null], 'is_string');
         logActivity($settings['data'], $action, $settings['ip'] ?? '', implode(' | ', array_filter($parts, fn (string $part): bool => $part !== '')));
     }
@@ -1299,6 +1467,9 @@ function runFileAction(array $settings, array $input): array
     if (in_array($action, ['create', 'mkdir', 'upload'], true)) {
         return createEntry($settings, $action, $path, $input);
     }
+    if ($action === 'extract') {
+        return extractArchive($settings, $path, $input);
+    }
     if (in_array($action, ['rename', 'delete'], true)) {
         return changeEntry($settings, $action, $path, $input);
     }
@@ -1331,8 +1502,12 @@ function runFileAction(array $settings, array $input): array
         return openEditableFile($settings, $path, !empty($input['force']));
     }
 
-    $force = $action === 'save' && !empty($input['force']);
+    $force = $action === 'check' || ($action === 'save' && !empty($input['force']));
     [$file, $current] = readEditableFile($settings, $path, $force);
+
+    if ($action === 'check') {
+        return ['hash' => hash('sha256', $current)];
+    }
 
     if ($action === 'revisions') {
         return ['revisions' => listRevisions($settings, $file)];

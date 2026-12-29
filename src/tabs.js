@@ -1,6 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { languageFor } from './languages.js';
 import { t } from './i18n.js';
+import * as drafts from './drafts.js';
 
 const element = (id) => document.getElementById(id);
 const maxTabs = 12;
@@ -11,7 +12,7 @@ const maxLoaded = 5;
  *
  * @param {{view: EditorView, createState: Function, display: Function, request: Function, notify: Function, ask: Function, confirmDiscard: Function, onChange: (path: string) => void}} options
  */
-export function setupTabs({ view, createState, display, request, notify, ask, confirmDiscard, onChange }) {
+export function setupTabs({ view, createState, display, request, notify, ask, confirmDiscard, compare, onChange }) {
     let tabs = [];
 
     let active = null;
@@ -28,6 +29,25 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
     const pin = (tab) => {
         tab.preview = false;
         mark(tab);
+    };
+    const persist = (tab) => {
+        clearTimeout(tab.draftTimer);
+        tab.draftTimer = 0;
+
+
+        if (tab.state === null || tab.binary) {
+            return;
+        }
+
+        if (isDirty(tab)) {
+            drafts.write(tab.path, { text: documentOf(tab).toString(), hash: tab.hash, encoding: tab.encoding, time: Date.now() });
+        } else {
+            drafts.remove(tab.path);
+        }
+    };
+    const schedule = (tab) => {
+        clearTimeout(tab.draftTimer);
+        tab.draftTimer = setTimeout(() => persist(tab), 800);
     };
 
     const labelOf = (tab) => {
@@ -168,6 +188,111 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         tab.state = tab.state.update({ selection: { anchor } }).state;
         tab.scroll = EditorView.scrollIntoView(anchor, { y: 'center' });
     };
+    const external = async (tab = active, force = false) => {
+        const busy = () => tab !== active || document.querySelector('dialog[open]');
+
+        if (!tab || tab.state === null || tab.saving || tab.checking || busy()) {
+            return;
+        }
+
+        tab.checking = true;
+
+        try {
+            const { hash } = await request('check', { path: tab.path });
+
+            if (hash === tab.hash || (!force && hash === tab.dismissed)) {
+                return;
+            }
+
+
+            const result = await request('open', { path: tab.path, force: tab.forced });
+
+            if (busy()) {
+                return;
+            }
+
+            if (result.confirm || (isDirty(tab) && (tab.binary || result.binary))) {
+                tab.dismissed = hash;
+                notify(t('file_changed'), true);
+
+                return;
+            }
+
+            if (!isDirty(tab)) {
+                restore(tab, result, view.state.selection.main.head);
+                display(tab.state, tab.scroll);
+                mark(tab);
+                status();
+                notify(t('external_reloaded', { path: `/${tab.path}` }));
+
+                return;
+            }
+
+            const merged = await compare(tab.path, result.content, view.state.doc);
+
+            if (!merged || tab !== active) {
+                tab.dismissed = result.hash;
+
+                return;
+            }
+
+
+            if (tab.encoding === tab.savedEncoding) {
+                tab.encoding = result.encoding;
+            }
+
+            tab.savedEncoding = result.encoding;
+            tab.hash = result.hash;
+            tab.eol = result.content.includes('\r\n') ? '\r\n' : '\n';
+            tab.saved = view.state.toText(result.content);
+            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: merged } });
+            persist(tab);
+            mark(tab);
+            status();
+        } catch (error) {
+            notify(error.message, true);
+        } finally {
+            tab.checking = false;
+        }
+    };
+
+    const recover = async (tab) => {
+        const draft = drafts.read(tab.path);
+
+        if (!draft || tab.binary || tab !== active) {
+            return;
+        }
+
+        if (draft.text === view.state.doc.toString() && draft.encoding === tab.encoding) {
+            drafts.remove(tab.path);
+
+            return;
+        }
+
+
+        const accepted = await ask({
+            title: t('draft_title'),
+            message: t('draft_message', { path: `/${tab.path}`, time: new Date(draft.time).toLocaleString() }),
+            accept: t('draft_restore'),
+        });
+
+        if (!accepted || tab !== active) {
+            return;
+        }
+
+        const stale = draft.hash !== tab.hash;
+
+        tab.encoding = draft.encoding;
+        tab.preview = false;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft.text } });
+        mark(tab);
+        status();
+
+        if (stale) {
+            tab.hash = draft.hash;
+            await external(tab, true);
+        }
+    };
     const release = () => {
         tabs.filter((tab) => tab !== active && tab.state !== null && !isDirty(tab))
             .sort((a, b) => b.used - a.used)
@@ -193,10 +318,14 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         }
 
 
-        if (active !== tab) {
+        const switched = active !== tab;
+        const visited = tab.used > 0;
+
+        if (switched) {
             if (active) {
                 active.state = view.state;
                 active.scroll = view.scrollSnapshot();
+
             }
 
             active = tab;
@@ -207,6 +336,10 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         release();
         render();
         status();
+
+        if (switched && visited) {
+            external(tab);
+        }
     };
 
     const show = async (tab) => {
@@ -231,6 +364,14 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
     const remove = (closing) => {
         const index = tabs.indexOf(active);
 
+        closing.forEach((tab) => {
+            clearTimeout(tab.draftTimer);
+            tab.draftTimer = 0;
+
+            if (isDirty(tab)) {
+                drafts.remove(tab.path);
+            }
+        });
         tabs = tabs.filter((tab) => !closing.includes(tab));
 
         if (!closing.includes(active)) {
@@ -300,7 +441,10 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         wanted = path;
 
         try {
-            if (!find()) {
+            const fresh = !find();
+
+
+            if (fresh) {
                 const result = await loadOnce(path);
 
                 if (!result || wanted !== path || (!find() && !add(path, result, pinned))) {
@@ -314,8 +458,11 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
                 tab.preview = false;
             }
 
-
             await activate(tab);
+
+            if (fresh) {
+                await recover(tab);
+            }
 
             return true;
         } catch (error) {
@@ -336,6 +483,9 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
             const result = await load(tab.path, tab.forced);
 
             if (result && tab === active) {
+                clearTimeout(tab.draftTimer);
+                tab.draftTimer = 0;
+                drafts.remove(tab.path);
                 build(tab, result);
                 display(tab.state);
                 mark(tab);
@@ -355,6 +505,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         }
 
         const { doc } = view.state;
+        let conflict = false;
         tab.saving = true;
 
         try {
@@ -370,16 +521,22 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
 
             const data = { path: tab.path, content, hash: tab.hash, force: tab.forced, binary: tab.binary, encoding: tab.encoding };
 
-
             tab.hash = (await request('save', data)).hash;
             tab.saved = doc;
             tab.savedEncoding = data.encoding;
+            persist(tab);
             mark(tab);
             notify(t('file_saved'));
         } catch (error) {
+            conflict = error.message === t('file_changed');
             notify(error.message, true);
         } finally {
             tab.saving = false;
+        }
+
+
+        if (conflict) {
+            await external(tab, true);
         }
     };
 
@@ -415,6 +572,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         }
 
         mark(active);
+        schedule(active);
     });
     document.addEventListener('pheditor:lint', ({ detail }) => {
         const affected = detail === null ? tabs : tabs.filter((tab) => tab === active);
@@ -432,12 +590,23 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         active.encoding = target.value;
         active.preview = false;
         mark(active);
+        schedule(active);
 
         view.focus();
     });
+    const flush = () => tabs.filter((tab) => tab.draftTimer).forEach(persist);
+
+    addEventListener('pagehide', flush);
+    addEventListener('focus', () => external());
+    document.addEventListener('visibilitychange', () => (document.hidden ? flush() : external()));
     blank();
 
     return {
+        recoverDrafts: async () => {
+            for (const path of drafts.paths()) {
+                await open(path, true);
+            }
+        },
         open,
 
         close,
