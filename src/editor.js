@@ -1,11 +1,12 @@
 import { indentWithTab } from '@codemirror/commands';
-import { forceParsing, indentRange, indentUnit, language, syntaxTree } from '@codemirror/language';
+import { forceParsing, indentRange, language, syntaxTree } from '@codemirror/language';
 import { gotoLine, openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { startFiles } from './files.js';
+import { indentExtension, setupIndentMenu, showIndent } from './indent.js';
 import { languageFor } from './languages.js';
 import { applyLint, lintExtension, setupLintToggle } from './lint.js';
 import { setupShortcuts } from './shortcuts.js';
@@ -52,8 +53,7 @@ function createState(doc = '', path = '', { plain = false, binary = false } = {}
             editorKeys,
             basicSetup,
             keymap.of([indentWithTab]),
-            indentUnit.of('\t'),
-            EditorState.tabSize.of(4),
+            indentExtension(doc),
             EditorState.readOnly.of(path === ''),
             EditorView.lineWrapping,
             plain ? [] : languageFor(path).extension(),
@@ -104,6 +104,7 @@ function display(state, scroll = null) {
     view.dispatch({ effects: [theme.reconfigure(isDark() ? oneDark : []), ...(scroll ? [scroll] : [])] });
     applyLint(view);
     showCursor(view.state);
+    showIndent(view.state);
 
 }
 /**
@@ -241,6 +242,7 @@ function startEditor() {
 
     setSidebar(!mobile.matches);
     setupLintToggle(view);
+    setupIndentMenu(view);
     element('reindent').addEventListener('click', () => {
         reindent(view);
         view.focus();

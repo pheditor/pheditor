@@ -140,11 +140,58 @@ function editablePath(array $settings, string $relative): string
 }
 
 /**
- * Tells whether content cannot be handled as UTF-8 text.
+ * Tells whether content is neither UTF-8 nor Windows-1256 text.
  */
 function isBinaryContent(string $content): bool
 {
-    return str_contains($content, "\0") || preg_match('//u', $content) !== 1;
+    if (str_contains($content, "\0")) {
+        return true;
+    }
+
+
+    return preg_match('//u', $content) !== 1
+        && (!function_exists('iconv') || preg_match('/[\x01-\x08\x0E-\x1A\x1C-\x1F]/', $content) === 1);
+}
+
+/**
+ * Converts the bytes of a text file to UTF-8 and detects their encoding.
+ *
+ * @return array{0: string, 1: string} Text without BOM and encoding name.
+ */
+function decodeContent(string $content): array
+{
+    if (preg_match('//u', $content) !== 1) {
+        return [(string) iconv('CP1256', 'UTF-8', $content), 'windows1256'];
+    }
+
+    return str_starts_with($content, "\xEF\xBB\xBF") ? [substr($content, 3), 'utf8bom'] : [$content, 'utf8'];
+}
+
+/**
+ * Converts UTF-8 text to the bytes of the requested encoding.
+ */
+function encodeContent(string $text, mixed $encoding): string
+{
+    if ($encoding === 'utf8') {
+        return $text;
+    }
+
+    if ($encoding === 'utf8bom') {
+        return "\xEF\xBB\xBF" . $text;
+    }
+
+    if ($encoding !== 'windows1256' || !function_exists('iconv')) {
+
+        throw new RuntimeException('This encoding is not supported.');
+    }
+
+    $encoded = @iconv('UTF-8', 'CP1256', str_replace("\u{06CC}", "\u{064A}", $text));
+
+    if ($encoded === false) {
+        throw new RuntimeException('Some characters cannot be stored in Windows-1256.');
+    }
+
+    return $encoded;
 }
 
 /**
@@ -164,7 +211,7 @@ function readEditableFile(array $settings, string $relative, bool $force = false
     $content = file_get_contents($path);
 
     if ($content === false || (!$force && isBinaryContent($content))) {
-        throw new RuntimeException('Only readable UTF-8 files can be edited.');
+        throw new RuntimeException('Only text files can be edited.');
     }
 
     return [$path, $content];
@@ -199,8 +246,11 @@ function openEditableFile(array $settings, string $relative, bool $force): array
         return ['confirm' => ['large' => false, 'binary' => true, 'size' => $size]];
     }
 
+    [$text, $encoding] = $binary ? [base64_encode($content), null] : decodeContent($content);
+
     return [
-        'content' => $binary ? base64_encode($content) : $content,
+        'content' => $text,
+        'encoding' => $encoding,
         'hash' => hash('sha256', $content),
         'binary' => $binary,
         'forced' => $large || $binary,
@@ -315,17 +365,19 @@ function searchFiles(array $settings, array $input): array
         }
 
         try {
-            [, $content] = readEditableFile($settings, $relative);
+            [, $raw] = readEditableFile($settings, $relative);
         } catch (RuntimeException) {
             continue;
         }
 
+
+        [$content] = decodeContent($raw);
         $matches = findMatches($pattern, $content, $remaining);
 
         if ($matches === null) {
             $truncated = true;
         } elseif ($matches !== []) {
-            $results[] = ['path' => $relative, 'hash' => hash('sha256', $content), 'matches' => $matches];
+            $results[] = ['path' => $relative, 'hash' => hash('sha256', $raw), 'matches' => $matches];
             $remaining -= count($matches);
         }
     }
@@ -386,13 +438,17 @@ function replaceInFile(array $settings, string $relative, array $input): array
 
     [$file, $current] = readEditableFile($settings, $relative);
 
+    [$text, $encoding] = decodeContent($current);
+
     $content = empty($input['regex'])
-        ? preg_replace_callback($pattern, fn (): string => $replacement, $current, -1, $count)
-        : preg_replace($pattern, $replacement, $current, -1, $count);
+        ? preg_replace_callback($pattern, fn (): string => $replacement, $text, -1, $count)
+        : preg_replace($pattern, $replacement, $text, -1, $count);
 
     if ($content === null) {
         throw new RuntimeException('The pattern is too complex for this file.');
     }
+
+    $content = encodeContent($content, $encoding);
 
     return ['count' => $count, 'hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '')];
 }
@@ -783,7 +839,7 @@ function handleFileRequest(array $settings, array $input): array
     }
 
     if ($action === 'revision') {
-        return ['content' => readRevision($settings, $file, $input['id'] ?? null)];
+        return ['content' => decodeContent(readRevision($settings, $file, $input['id'] ?? null))[0]];
     }
 
     $content = $input['content'] ?? null;
@@ -799,6 +855,9 @@ function handleFileRequest(array $settings, array $input): array
         if ($content === false) {
             throw new RuntimeException('Invalid request.');
         }
+
+    } else {
+        $content = encodeContent($content, $input['encoding'] ?? 'utf8');
     }
 
     return ['hash' => saveFile($settings, $file, $current, $content, $input['hash'] ?? '', $force)];

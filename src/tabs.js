@@ -18,7 +18,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
     let clock = 0;
 
     const documentOf = (tab) => (tab === active ? view.state.doc : tab.state.doc);
-    const isDirty = (tab) => tab.state !== null && !documentOf(tab).eq(tab.saved);
+    const isDirty = (tab) => tab.state !== null && (tab.encoding !== tab.savedEncoding || !documentOf(tab).eq(tab.saved));
     const mark = (tab) => {
         tab.node?.classList.toggle('dirty', isDirty(tab));
         tab.node?.classList.toggle('preview', tab.preview);
@@ -100,6 +100,8 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         element('language').textContent = active?.forced ? (active.binary ? 'Binary' : 'Text') : languageFor(path).name;
         element('reopen').disabled = element('close').disabled = element('save').disabled = !active;
         element('history').disabled = !active || active.forced;
+        element('encoding').value = active?.binary ? '' : (active?.encoding ?? 'utf8');
+        element('encoding').disabled = !active || active.binary;
         onChange(path);
     };
 
@@ -130,8 +132,10 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
 
         return pending.get(path);
     };
-    const build = (tab, { content, hash, binary, forced }) => {
+    const build = (tab, { content, hash, binary, forced, encoding }) => {
         const text = binary ? atob(content) : content;
+
+        tab.encoding = tab.savedEncoding = encoding ?? 'utf8';
 
         tab.hash = hash;
         tab.binary = binary;
@@ -356,11 +360,12 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
                 content = btoa(content);
             }
 
-            const data = { path: tab.path, content, hash: tab.hash, force: tab.forced, binary: tab.binary };
+            const data = { path: tab.path, content, hash: tab.hash, force: tab.forced, binary: tab.binary, encoding: tab.encoding };
 
 
             tab.hash = (await request('save', data)).hash;
             tab.saved = doc;
+            tab.savedEncoding = data.encoding;
             mark(tab);
             notify('File saved.');
         } catch (error) {
@@ -410,6 +415,17 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
             tab.invalid = Boolean(detail);
             mark(tab);
         });
+    });
+    element('encoding').addEventListener('change', ({ target }) => {
+        if (!active) {
+            return;
+        }
+
+        active.encoding = target.value;
+        active.preview = false;
+        mark(active);
+
+        view.focus();
     });
     blank();
 

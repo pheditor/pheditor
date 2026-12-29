@@ -336,6 +336,58 @@ h1 {
 .statusbar .end {
     margin-left: auto;
 }
+.statusbar {
+    flex-wrap: wrap;
+}
+
+.statusbar select {
+    padding: 0.3rem;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.statusbar option {
+    background: var(--panel);
+    color: var(--text);
+}
+
+#indent-menu {
+    inset: auto 0.5rem 3rem auto;
+    width: 16rem;
+    margin: 0;
+    padding: 0.35rem;
+}
+
+#indent-menu button {
+    width: 100%;
+    border: 0;
+    text-align: left;
+}
+
+
+#indent-menu .indent-sizes {
+    display: flex;
+}
+
+#indent-menu .indent-sizes button {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 0;
+    text-align: center;
+}
+
+#indent-menu [aria-pressed="true"] {
+    background: var(--hover);
+}
+
+#indent-menu hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+}
 
 
 @media (max-width: 720px) {

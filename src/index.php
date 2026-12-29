@@ -501,11 +501,28 @@ unset($_SESSION['error']);
                 <span id="path">/</span>
                 <span class="end" id="cursor"></span>
                 <button type="button" class="ghost" id="lint-toggle" title="Show syntax errors"></button>
-                <span>Tab size: 4</span>
+                <button type="button" class="ghost" id="indent-toggle" popovertarget="indent-menu" title="Indentation"></button>
+                <select id="encoding" aria-label="File encoding" title="File encoding" disabled>
+                    <option value="utf8">UTF-8</option>
+                    <option value="utf8bom">UTF-8 with BOM</option>
+                    <option value="windows1256">Windows-1256</option>
+                </select>
                 <span id="language">Text</span>
             </footer>
         </div>
     </main>
+    <div id="indent-menu" popover>
+        <button type="button" data-indent="spaces">Indent Using Spaces</button>
+        <button type="button" data-indent="tabs">Indent Using Tabs</button>
+        <div class="indent-sizes" role="group" aria-label="Indent size">
+            <?php foreach (range(1, 8) as $size) : ?>
+                <button type="button" data-size="<?= $size ?>"><?= $size ?></button>
+            <?php endforeach; ?>
+        </div>
+        <hr>
+        <button type="button" data-convert="spaces">Convert Indentation to Spaces</button>
+        <button type="button" data-convert="tabs">Convert Indentation to Tabs</button>
+    </div>
 
     <div id="help" popover>
         <h2>Keyboard shortcuts</h2>
