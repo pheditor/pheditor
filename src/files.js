@@ -156,6 +156,15 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             item.hidden = !matches && !item.querySelector('li:not([hidden])');
         });
     };
+    const showMenu = ({ buttons }) => {
+        const show = () => element('file-menu').showPopover();
+
+        if (buttons) {
+            addEventListener('pointerup', () => setTimeout(show), { once: true });
+        } else {
+            show();
+        }
+    };
     const renderDirectory = async (list, path) => {
         try {
             const { entries } = await request('list', { path });
@@ -180,6 +189,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
 
                 button.addEventListener('click', () => {
                     select(entry);
+                    button.focus();
 
 
                     if (!entry.folder) {
@@ -199,7 +209,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
                 button.addEventListener('contextmenu', (event) => {
                     event.preventDefault();
                     select(entry);
-                    element('file-menu').showPopover();
+                    showMenu(event);
                 });
 
                 if (entry.path === selected.path) {

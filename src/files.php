@@ -29,6 +29,13 @@ function resolvePath(array $settings, string $relative): ?string
 {
     $forbidden = '#(^|/)(\.|pheditor-data(/|$)|pheditor\.env\.php$)#i';
 
+    if (PHP_OS_FAMILY === 'Windows') {
+        $relative = str_replace('\\', '/', $relative);
+
+        if (preg_match('#~\d|:|[. ](/|$)#', $relative) === 1) {
+            return null;
+        }
+    }
     if (str_contains($relative, "\0") || preg_match($forbidden, $relative) === 1) {
         return null;
     }
@@ -195,9 +202,10 @@ function encodeContent(string $text, mixed $encoding): string
         throw new RuntimeException('This encoding is not supported.');
     }
 
-    $encoded = @iconv('UTF-8', 'CP1256', str_replace("\u{06CC}", "\u{064A}", $text));
+    $source = str_replace("\u{06CC}", "\u{064A}", $text);
+    $encoded = @iconv('UTF-8', 'CP1256', $source);
 
-    if ($encoded === false) {
+    if ($encoded === false || iconv('CP1256', 'UTF-8', $encoded) !== $source) {
         throw new RuntimeException('Some characters cannot be stored in Windows-1256.');
     }
 
@@ -453,6 +461,18 @@ function replaceInFile(array $settings, string $relative, array $input): array
     $content = empty($input['regex'])
         ? preg_replace_callback($pattern, fn (): string => $replacement, $text, -1, $count)
         : preg_replace($pattern, $replacement, $text, -1, $count);
+/**
+ * Lists the revision files of a folder, oldest first, without treating its path as a pattern.
+ *
+ * @return list<string>
+ */
+function revisionFiles(string $directory): array
+{
+    $names = is_dir($directory) ? (scandir($directory) ?: []) : [];
+    $revisions = array_filter($names, fn (string $name): bool => str_ends_with($name, '.php'));
+
+    return array_values(array_map(fn (string $name): string => "{$directory}/{$name}", $revisions));
+}
 
     if ($content === null) {
         throw new RuntimeException('The pattern is too complex for this file.');
@@ -494,7 +514,7 @@ function backupFile(array $settings, string $path, string $content): void
     }
 
 
-    $revisions = glob($directory . '/*.php') ?: [];
+    $revisions = revisionFiles($directory);
 
     foreach (array_slice($revisions, 0, max(0, count($revisions) - $settings['revisions'])) as $old) {
         unlink($old);
@@ -514,7 +534,7 @@ function listRevisions(array $settings, string $path): array
         'id' => basename($revision, '.php'),
         'time' => (int) filemtime($revision),
         'size' => intdiv(max(0, (int) filesize($revision) - $header) * 3, 4),
-    ], array_reverse(glob(revisionDirectory($settings, $path) . '/*.php') ?: []));
+    ], array_reverse(revisionFiles(revisionDirectory($settings, $path))));
 }
 
 /**
@@ -566,7 +586,7 @@ function moveRevisions(array $settings, string $from, string $to): void
             continue;
         }
 
-        foreach (glob($source . '/*.php') ?: [] as $revision) {
+        foreach (revisionFiles($source) as $revision) {
             rename($revision, $target . '/' . basename($revision));
         }
 
@@ -596,7 +616,7 @@ function readIgnoreRules(string $root): array
     $rules = [];
 
     foreach ($lines as $line) {
-        $line = trim($line);
+        $line = trim(str_replace("\xEF\xBB\xBF", '', $line));
         $pattern = rtrim($line, '/');
 
         if ($pattern === '' || $line[0] === '#') {
@@ -696,10 +716,18 @@ function requirePermission(array $settings, string $permission): void
 }
 
 /**
+ * Tells whether the server's operating system can store a file under this name.
+ */
+function isPortableName(string $name): bool
+{
+    return PHP_OS_FAMILY !== 'Windows'
+        || preg_match('/[<>:"|?*]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i', $name) !== 1;
+}
+/**
 
  * Validates the name of a new entry and returns its absolute path.
  */
-function newPath(array $settings, string $parent, mixed $name, bool $folder): string
+function newPath(array $settings, string $parent, mixed $name, bool $folder, ?string $current = null): string
 {
     $directory = resolvePath($settings, $parent);
 
@@ -707,13 +735,16 @@ function newPath(array $settings, string $parent, mixed $name, bool $folder): st
         throw new RuntimeException('The folder is not writable.');
     }
 
-    if (!is_string($name) || preg_match(PHEDITOR_NAME_PATTERN, $name) !== 1 || (!$folder && !isEditable($name))) {
+    if (!is_string($name) || preg_match(PHEDITOR_NAME_PATTERN, $name) !== 1 || !isPortableName($name) || (!$folder && !isEditable($name))) {
         throw new RuntimeException('This name is not allowed.');
     }
 
     $target = $directory . DIRECTORY_SEPARATOR . $name;
 
-    if (file_exists($target) || is_link($target)) {
+    $changesCase = $current !== null && strcasecmp($target, $current) === 0
+        && file_exists($target) && fileinode($target) === fileinode($current);
+
+    if (!$changesCase && (file_exists($target) || is_link($target))) {
         throw new RuntimeException('That name already exists.');
     }
 
@@ -784,7 +815,7 @@ function changeEntry(array $settings, string $action, string $relative, array $i
 
     if ($action === 'rename') {
         $parent = dirname($relative) === '.' ? '' : dirname($relative);
-        $target = newPath($settings, $parent, $input['name'] ?? null, $folder);
+        $target = newPath($settings, $parent, $input['name'] ?? null, $folder, $path);
         $done = rename($path, $target);
 
         if ($done) {

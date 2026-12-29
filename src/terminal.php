@@ -47,6 +47,9 @@ function tokenizeCommand(string $line): array
  */
 function terminalPath(string $cwd, string $argument): string
 {
+    if (PHP_OS_FAMILY === 'Windows') {
+        $argument = str_replace('\\', '/', $argument);
+    }
     $parts = str_starts_with($argument, '/') ? [] : array_values(array_filter(explode('/', $cwd), fn (string $part): bool => $part !== ''));
 
     foreach (explode('/', $argument) as $part) {
@@ -140,7 +143,7 @@ function terminalCat(array $settings, string $cwd, array $arguments): string
 
     foreach ($arguments as $argument) {
         try {
-            $output .= readEditableFile($settings, terminalPath($cwd, $argument))[1];
+            $output .= decodeContent(readEditableFile($settings, terminalPath($cwd, $argument))[1])[0];
         } catch (RuntimeException $exception) {
             throw new RuntimeException("cat: {$argument}: {$exception->getMessage()}");
         }
@@ -178,6 +181,15 @@ function runExternalCommand(array $settings, array $tokens): string
         'HOME' => getenv('HOME') ?: sys_get_temp_dir(),
         'LANG' => 'C.UTF-8',
     ];
+    if (PHP_OS_FAMILY === 'Windows') {
+        foreach (['SystemRoot', 'SystemDrive', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE'] as $name) {
+            $value = getenv($name);
+
+            if ($value !== false) {
+                $environment[$name] = $value;
+            }
+        }
+    }
     $process = @proc_open($tokens, [0 => ['pipe', 'r'], 1 => $buffer, 2 => $buffer], $pipes, $settings['root'], $environment);
 
 

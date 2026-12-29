@@ -1,6 +1,7 @@
 const element = (id) => document.getElementById(id);
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = mac ? '⌘' : 'Ctrl';
+const option = mac ? '⌥' : 'Alt';
 
 /**
  * Binds the global shortcuts and lists them, with the editor ones, in the help popover.
@@ -29,12 +30,17 @@ export function setupShortcuts(actions) {
                 actions.focusExplorer();
             },
         },
-        { keys: ['Alt', 'W'], label: 'Close tab', match: (event) => alt(event) && event.code === 'KeyW', run: actions.closeTab },
-        { keys: ['Alt', 'PageUp'], label: 'Previous tab', match: (event) => alt(event) && event.code === 'PageUp', run: () => actions.cycleTab(-1) },
-        { keys: ['Alt', 'PageDown'], label: 'Next tab', match: (event) => alt(event) && event.code === 'PageDown', run: () => actions.cycleTab(1) },
-        { keys: ['Alt', '1…9'], label: 'Go to tab', match: (event) => alt(event) && /^Digit[1-9]$/.test(event.code), run: (event) => actions.selectTab(Number(event.code.slice(-1)) - 1) },
+        { keys: [option, 'W'], label: 'Close tab', match: (event) => alt(event) && event.code === 'KeyW', run: actions.closeTab },
+        { keys: [option, 'PageUp'], label: 'Previous tab', match: (event) => alt(event) && event.code === 'PageUp', run: () => actions.cycleTab(-1) },
+        { keys: [option, 'PageDown'], label: 'Next tab', match: (event) => alt(event) && event.code === 'PageDown', run: () => actions.cycleTab(1) },
+        { keys: [option, '1…9'], label: 'Go to tab', match: (event) => alt(event) && /^Digit[1-9]$/.test(event.code), run: (event) => actions.selectTab(Number(event.code.slice(-1)) - 1) },
         { keys: ['F2'], label: 'Rename in explorer', match: (event) => inTree(event, 'F2'), run: actions.renameSelected },
-        { keys: ['Delete'], label: 'Delete in explorer', match: (event) => inTree(event, 'Delete'), run: actions.deleteSelected },
+        {
+            keys: mac ? ['⌘', '⌫'] : ['Delete'],
+            label: 'Delete in explorer',
+            match: (event) => inTree(event, 'Delete') || (mac && event.metaKey && inTree(event, 'Backspace')),
+            run: actions.deleteSelected,
+        },
     ];
 
     const editorKeys = [
@@ -45,7 +51,8 @@ export function setupShortcuts(actions) {
         [[mod, 'G'], 'Go to line'],
         [[mod, 'D'], 'Select next occurrence'],
         [[mod, '/'], 'Toggle comment'],
-        [['Alt', '↑ ↓'], 'Move line'],
+        [[option, '↑ ↓'], 'Move line'],
+        [['Shift', option, 'F'], 'Re-indent'],
         [[mod, 'Shift', 'K'], 'Delete line'],
         [['↑ ↓'], 'Terminal history'],
     ];
@@ -68,6 +75,7 @@ export function setupShortcuts(actions) {
         return [term, description];
     }));
 
+    element('sidebar-toggle').title = `Toggle sidebar (${mod}+B)`;
     document.addEventListener('keydown', (event) => {
         const binding = !event.isComposing && bindings.find(({ match }) => match(event));
 

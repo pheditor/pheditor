@@ -299,7 +299,7 @@ if ($allowedIps !== [] && !in_array($ip, $allowedIps, true)) {
 $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
 
-if (!$secure && !in_array($ip, ['127.0.0.1', '::1'], true) && ($config['PHEDITOR_ALLOW_HTTP'] ?? '') !== '1') {
+if (!$secure && !in_array($ip, ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true) && ($config['PHEDITOR_ALLOW_HTTP'] ?? '') !== '1') {
     http_response_code(403);
     exit('HTTPS is required. Set PHEDITOR_ALLOW_HTTP=1 in the config file to allow plain HTTP.');
 }

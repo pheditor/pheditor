@@ -61,6 +61,12 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
                 close(tab);
             }
         });
+        item.addEventListener('mousedown', (event) => {
+
+            if (event.button === 1) {
+                event.preventDefault();
+            }
+        });
         item.append(open, closer);
 
         return item;
