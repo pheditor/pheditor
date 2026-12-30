@@ -391,6 +391,12 @@ header('Cache-Control: no-store');
 
 $config = readConfig($configFile);
 $languages = availableLanguages();
+$requested = $_GET['lang'] ?? null;
+
+if (is_string($requested) && isset($languages[$requested])) {
+    setcookie('pheditor_lang', $requested, ['expires' => time() + 31536000, 'samesite' => 'Strict']);
+    redirectToSelf();
+}
 $cookie = $_COOKIE['pheditor_lang'] ?? '';
 $language = detectLanguage($languages, is_string($cookie) ? $cookie : '', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
 translations($languages[$language] + $languages['en']);
@@ -568,6 +574,7 @@ unset($_SESSION['error']);
     <meta name="robots" content="noindex, nofollow">
     <title>Pheditor</title>
     <style nonce="<?= $nonce ?>"><?= PHEDITOR_CSS ?></style>
+    <noscript><style nonce="<?= $nonce ?>">.topbar, .workspace, #theme-toggle { display: none; }</style></noscript>
 </head>
 <body>
 <?php if ($authenticated) : ?>
@@ -822,6 +829,16 @@ unset($_SESSION['error']);
         </form>
     </dialog>
     <div class="toast" id="toast" role="status" hidden></div>
+    <noscript>
+        <main class="login">
+            <form method="post">
+                <h1>Pheditor</h1>
+                <p class="danger" role="alert"><?= e('js_required') ?></p>
+                <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
+                <button type="submit" class="primary" name="action" value="logout"><?= e('logout') ?></button>
+            </form>
+        </main>
+    </noscript>
 <?php else : ?>
 
     <main class="login">
@@ -830,6 +847,7 @@ unset($_SESSION['error']);
             <?php if ($error !== '') : ?>
                 <p class="danger" role="alert"><?= htmlspecialchars($error) ?></p>
             <?php endif; ?>
+            <noscript><p class="danger" role="alert"><?= e('js_required') ?></p></noscript>
             <input type="hidden" name="token" value="<?= $_SESSION['token'] ?>">
             <?php if ($passwordHash !== '') : ?>
                 <input type="password" name="password" placeholder="<?= e('password') ?>" aria-label="<?= e('password') ?>" autocomplete="current-password" required autofocus>
@@ -847,7 +865,7 @@ unset($_SESSION['error']);
                 <p><?= e('not_writable') ?></p>
             <?php endif; ?>
         </form>
-        <?= languagePicker($languages, $language) ?>
+        <?= languageForm($languages, $language) ?>
 
         <button type="button" class="ghost" id="theme-toggle">◐</button>
     </main>

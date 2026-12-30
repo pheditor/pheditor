@@ -2,6 +2,7 @@
     "_name": "فارسی",
     "_dir": "rtl",
     "language": "زبان",
+    "js_required": "Pheditor به JavaScript نیاز دارد. آن را در مرورگر فعال کنید و صفحه را دوباره بارگذاری کنید.",
     "login": "ورود",
     "password": "گذرواژه",
     "new_password": "گذرواژه جدید",

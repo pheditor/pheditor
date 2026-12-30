@@ -2,6 +2,7 @@
     "_name": "Русский",
     "_dir": "ltr",
     "language": "Язык",
+    "js_required": "Для работы Pheditor нужен JavaScript. Включите его в браузере и перезагрузите страницу.",
     "login": "Войти",
     "password": "Пароль",
 

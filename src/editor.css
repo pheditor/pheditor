@@ -512,6 +512,13 @@ dialog h2 {
     margin: 0;
     font-size: 1.6rem;
 }
+.login .language-form {
+    flex-direction: row;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
 
 @media (pointer: coarse) {
     button {

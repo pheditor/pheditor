@@ -2,6 +2,7 @@
     "_name": "العربية",
     "_dir": "rtl",
     "language": "اللغة",
+    "js_required": "يحتاج Pheditor إلى JavaScript. فعّله في المتصفح ثم أعد تحميل الصفحة.",
     "login": "تسجيل الدخول",
     "password": "كلمة المرور",
     "new_password": "كلمة المرور الجديدة",

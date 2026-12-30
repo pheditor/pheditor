@@ -2,6 +2,7 @@
     "_name": "English",
     "_dir": "ltr",
     "language": "Language",
+    "js_required": "Pheditor needs JavaScript. Enable it in your browser and reload the page.",
     "login": "Log in",
     "password": "Password",
     "new_password": "New password",

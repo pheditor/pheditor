@@ -2,6 +2,7 @@
     "_name": "Türkçe",
     "_dir": "ltr",
     "language": "Dil",
+    "js_required": "Pheditor için JavaScript gerekir. Tarayıcınızda etkinleştirip sayfayı yenileyin.",
     "login": "Giriş yap",
     "password": "Parola",
     "new_password": "Yeni parola",
