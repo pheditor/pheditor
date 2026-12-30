@@ -16,12 +16,14 @@ Pheditor is a code editor and file manager for your web server, shipped as a **s
 - Indentation detection, indent guides and tabs/spaces conversion
 - UTF-8, UTF-8 with BOM and Windows-1256 encodings
 - Unsaved drafts kept in the browser, and a diff and merge view when a file changes on the server
+- Editor settings kept in the browser: font size, line wrapping and a check of the active file for changes every 30 seconds
 - Large (up to 10 MB) and binary files open only after confirmation
 
 **File manager**
 
 - Create, rename, move, copy, delete and download files and folders
 - Upload by drag and drop, with safe ZIP extraction that never overwrites
+- Move files and folders by dragging them in the file tree
 - Go to file, search and replace across files with regular expressions
 - File history with diff and restore, and a trash for deleted files
 
@@ -189,7 +191,7 @@ Pheditor is a single-admin tool. It can edit PHP files, so access to it is as se
 - Use HTTPS, two-factor authentication and an IP restriction or VPN.
 - Grant only the permissions you need.
 - Keep the data folder outside the web root when possible, especially on Nginx, which ignores `.htaccess`.
-- Sessions end after 2 hours without activity and after 12 hours at most.
+- Sessions end after 2 hours without activity and after 12 hours at most. The periodic file check does not count as activity.
 - Sign-in attempts are limited to 5 per address and 50 in total within 15 minutes.
 - Remove Pheditor from the server when you no longer need it.
 

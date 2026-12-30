@@ -10,6 +10,7 @@ import { t } from './i18n.js';
 import { setupCompare } from './compare.js';
 import * as drafts from './drafts.js';
 import { setupSignIn } from './signin.js';
+import { setupTreeDrag } from './drag.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -35,15 +36,15 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     };
 
 
-    const request = async (action, data) => {
+    const request = async (action, data, { passive = false } = {}) => {
         const response = await fetch(location.pathname, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.token() },
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.token(), ...(passive && { 'X-Pheditor-Passive': '1' }) },
             body: JSON.stringify({ action, ...data }),
         });
         const result = await response.json().catch(() => ({ error: t('unexpected_response') }));
 
-        if (response.status === 401 && result.expired) {
+        if (response.status === 401 && result.expired && !passive) {
             await session.renew(result.totp).catch(() => {
                 throw new Error(result.error);
             });
@@ -198,6 +199,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
                 button.className = `ghost ${entry.folder ? 'folder' : 'file'}`;
                 button.textContent = entry.name;
                 button.dataset.path = entry.path;
+                button.draggable = !element('move').hidden;
                 item.append(button);
 
                 const expand = () => {
@@ -313,6 +315,62 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             notify(error.message, true);
         }
     };
+    /**
+     * Moves a dragged file or folder into another folder after a confirmation.
+     *
+     * @param {{path: string, folder: boolean}} source
+     * @param {string} parent
+     */
+    const moveEntry = async ({ path }, parent) => {
+        const name = path.split('/').pop();
+        const target = parent ? `${parent}/${name}` : name;
+        const accepted = await ask({
+            title: t('move'),
+            message: t('move_confirm', { path: `/${path}`, folder: `/${parent}` }),
+            accept: t('move'),
+
+        });
+
+        if (!accepted) {
+            return;
+        }
+
+        const affected = tabs.affected(path);
+
+        if (!(await tabs.discard(affected))) {
+            return;
+        }
+
+        const current = tabs.current();
+        const pinned = !tabs.isPreview(current);
+        const reopen = affected.some((tab) => tab.path === current);
+
+        try {
+            await request('move', { path, target });
+            tabs.remove(affected);
+
+            [...expanded]
+                .filter((folder) => folder === path || folder.startsWith(`${path}/`))
+                .forEach((folder) => {
+                    expanded.delete(folder);
+                    expanded.add(target + folder.slice(path.length));
+                });
+
+            if (parent) {
+                expanded.add(parent);
+            }
+
+            select({ path: '', folder: true });
+
+            refresh();
+
+            if (reopen) {
+                openFile(target + current.slice(path.length), pinned);
+            }
+        } catch (error) {
+            notify(error.message, true);
+        }
+    };
 
     const trigger = (action) => {
         const button = document.querySelector(`[data-action="${action}"]`);
@@ -388,6 +446,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
             refresh();
         },
     });
+    setupTreeDrag({ move: moveEntry });
 
 
     element('goto-file').addEventListener('click', quickOpen);

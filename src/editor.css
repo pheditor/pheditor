@@ -318,6 +318,7 @@ h1 {
 :root .cm-editor {
     height: 100%;
     background: var(--panel);
+    font-size: var(--editor-font-size, 13px);
 }
 
 :root .cm-gutters {
@@ -539,9 +540,12 @@ dialog h2 {
         min-height: 2.5rem;
     }
 
-    input,
-    .cm-editor {
+    input {
         font-size: 16px;
+    }
+
+    :root .cm-editor {
+        font-size: max(16px, var(--editor-font-size, 13px));
     }
 }
 .files > .folder {
@@ -936,4 +940,32 @@ dialog h2 {
     background: var(--panel);
     color: inherit;
     font: inherit;
+}
+#settings-dialog form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+#settings-dialog label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+#settings-dialog select {
+    padding: 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: inherit;
+    font: inherit;
+}
+
+.files .drop-target {
+    background: var(--hover);
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
 }

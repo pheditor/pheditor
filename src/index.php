@@ -499,7 +499,8 @@ $authenticated = $passwordHash !== ''
     && time() - ($_SESSION['seen'] ?? 0) < PHEDITOR_SESSION_IDLE;
 
 
-if ($authenticated) {
+// Background checks of the editor must not keep an idle session alive.
+if ($authenticated && !isset($_SERVER['HTTP_X_PHEDITOR_PASSIVE'])) {
     $_SESSION['seen'] = time();
 }
 
@@ -656,6 +657,7 @@ unset($_SESSION['error']);
         <div class="actions">
             <?= languagePicker($languages, $language) ?>
             <button type="button" class="ghost" popovertarget="help" title="<?= e('shortcuts') ?>">?</button>
+            <button type="button" class="ghost" id="settings" title="<?= e('settings') ?>" aria-label="<?= e('settings') ?>">⚙</button>
             <button type="button" class="ghost" id="theme-toggle">◐</button>
             <button type="button" class="ghost" popovertarget="account-menu"><?= e('account') ?> ▾</button>
         </div>
@@ -779,6 +781,18 @@ unset($_SESSION['error']);
         <dl id="shortcut-list"></dl>
         <button type="button" popovertarget="help" popovertargetaction="hide"><?= e('close') ?></button>
     </div>
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+        <h2 id="settings-title"><?= e('settings') ?></h2>
+        <form method="dialog">
+            <label><?= e('font_size') ?> <select id="setting-font-size" dir="ltr"></select></label>
+            <label><?= e('line_wrap') ?> <input type="checkbox" id="setting-line-wrap"></label>
+            <label><?= e('auto_check') ?> <input type="checkbox" id="setting-auto-check"></label>
+            <div class="dialog-actions">
+
+                <button type="button" data-close><?= e('close') ?></button>
+            </div>
+        </form>
+    </dialog>
     <dialog id="logout-dialog" aria-labelledby="logout-title">
         <h2 id="logout-title"><?= e('logout_title') ?></h2>
         <p><?= e('unsaved_lost') ?></p>

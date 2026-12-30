@@ -2,6 +2,13 @@
     "_name": "Deutsch",
     "_dir": "ltr",
     "language": "Sprache",
+    "settings": "Einstellungen",
+    "font_size": "Schriftgröße im Editor",
+
+    "line_wrap": "Lange Zeilen umbrechen",
+    "auto_check": "Aktive Datei alle 30 Sekunden auf Änderungen prüfen",
+    "external_pending": "{path} wurde auf dem Server geändert. Zum Vergleichen und Zusammenführen speichern.",
+    "move_confirm": "{path} nach {folder} verschieben?",
     "js_required": "Pheditor benötigt JavaScript. Aktivieren Sie es im Browser und laden Sie die Seite neu.",
     "session_ended": "Sitzung abgelaufen",
     "signin_hint": "Melden Sie sich erneut an. Ihre geöffneten Dateien bleiben erhalten.",

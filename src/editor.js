@@ -11,10 +11,12 @@ import { indentGuides } from './indent-guides.js';
 import { indentExtension, setupIndentMenu, showIndent } from './indent.js';
 import { languageFor } from './languages.js';
 import { applyLint, lintExtension, setupLintToggle } from './lint.js';
+import { settings, setupSettings } from './settings.js';
 import { setupShortcuts } from './shortcuts.js';
 
 const { nonce } = document.currentScript;
 const theme = new Compartment();
+const wrapping = new Compartment();
 const themeKey = 'pheditor.theme';
 const themeIcons = { auto: '◐', light: '☀', dark: '☾' };
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
@@ -40,6 +42,12 @@ function isDark() {
     return themeMode === 'auto' ? darkScheme.matches : themeMode === 'dark';
 
 }
+/**
+ * @returns {import('@codemirror/state').Extension} Line wrapping when it is enabled in the settings.
+ */
+function wrapExtension() {
+    return settings().lineWrap ? EditorView.lineWrapping : [];
+}
 
 /**
  * Builds the editor state of a document; without a path the editor is read-only.
@@ -58,7 +66,7 @@ function createState(doc = '', path = '', { plain = false, binary = false } = {}
             indentExtension(doc),
             indentGuides,
             EditorState.readOnly.of(path === ''),
-            EditorView.lineWrapping,
+            wrapping.of(wrapExtension()),
             plain ? [] : languageFor(path).extension(),
             binary ? EditorState.lineSeparator.of('\n') : [],
             theme.of(isDark() ? oneDark : []),
@@ -90,7 +98,7 @@ function viewerExtensions(path, editable = false) {
         basicSetup,
         EditorState.readOnly.of(!editable),
         EditorState.tabSize.of(4),
-        EditorView.lineWrapping,
+        wrapExtension(),
         indentGuides,
         languageFor(path).extension(),
         isDark() ? oneDark : [],
@@ -107,7 +115,7 @@ function viewerExtensions(path, editable = false) {
  */
 function display(state, scroll = null) {
     view.setState(state);
-    view.dispatch({ effects: [theme.reconfigure(isDark() ? oneDark : []), ...(scroll ? [scroll] : [])] });
+    view.dispatch({ effects: [theme.reconfigure(isDark() ? oneDark : []), wrapping.reconfigure(wrapExtension()), ...(scroll ? [scroll] : [])] });
     applyLint(view);
     showCursor(view.state);
     showIndent(view.state);
@@ -251,6 +259,11 @@ function startEditor() {
     setSidebar(!mobile.matches);
     setupLintToggle(view);
     setupIndentMenu(view);
+    document.addEventListener('pheditor:settings', () => {
+        view.dispatch({ effects: wrapping.reconfigure(wrapExtension()) });
+        view.requestMeasure();
+    });
+    setupSettings();
     element('reindent').addEventListener('click', () => {
         reindent(view);
         view.focus();

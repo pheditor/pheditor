@@ -23,6 +23,7 @@ if (!is_file($build)) {
 
 $base = sys_get_temp_dir() . '/pheditor-http-' . bin2hex(random_bytes(6));
 mkdir("{$base}/web", 0700, true);
+mkdir("{$base}/sessions", 0700);
 
 copy($build, "{$base}/web/pheditor.php");
 
@@ -32,7 +33,7 @@ fclose($probe);
 
 $password = bin2hex(random_bytes(12));
 $log = ['file', "{$base}/server.log", 'a'];
-$server = proc_open([PHP_BINARY, '-S', $address, '-t', "{$base}/web"], [1 => $log, 2 => $log], $pipes, null, [
+$server = proc_open([PHP_BINARY, '-d', "session.save_path={$base}/sessions", '-S', $address, '-t', "{$base}/web"], [1 => $log, 2 => $log], $pipes, null, [
     ...getenv(),
     'PHEDITOR_CONFIG' => "{$base}/pheditor.env.php",
     'PHEDITOR_ROOT' => "{$base}/web",
@@ -41,10 +42,10 @@ $server = proc_open([PHP_BINARY, '-S', $address, '-t', "{$base}/web"], [1 => $lo
 ]);
 $cookie = '';
 
-$send = function (array $body, string $token = '') use ($address, &$cookie): array {
+$send = function (array $body, string $token = '', string $extra = '') use ($address, &$cookie): array {
     $context = stream_context_create(['http' => [
         'method' => 'POST',
-        'header' => "Content-Type: application/json\r\nCookie: {$cookie}\r\nX-CSRF-Token: {$token}",
+        'header' => "Content-Type: application/json\r\nCookie: {$cookie}\r\nX-CSRF-Token: {$token}" . ($extra === '' ? '' : "\r\n{$extra}"),
         'content' => json_encode($body),
         'ignore_errors' => true,
     ]]);
@@ -84,6 +85,18 @@ try {
 
     check($send(['action' => 'list', 'path' => ''], $token)[0] === 200, 'accepts the session');
     check($send(['action' => 'list', 'path' => ''])[0] === 401, 'requires the token');
+    $lastSeen = function () use ($base, &$cookie): int {
+        $session = (string) file_get_contents("{$base}/sessions/sess_" . explode('=', $cookie)[1]);
+        preg_match('/seen\|i:(\d+);/', $session, $match);
+
+        return (int) ($match[1] ?? 0);
+    };
+    $before = $lastSeen();
+    sleep(1);
+    $send(['action' => 'list', 'path' => ''], $token, 'X-Pheditor-Passive: 1');
+    check($before > 0 && $lastSeen() === $before, 'ignores background requests for the idle timeout');
+    $send(['action' => 'list', 'path' => ''], $token);
+    check($lastSeen() > $before, 'counts user requests as activity');
     check($send(['action' => 'login', 'password' => $password])[1]['token'] === $token, 'keeps the token of a live session');
 
     for ($attempt = 0; $attempt < 5; $attempt++) {

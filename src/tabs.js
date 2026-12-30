@@ -2,11 +2,13 @@ import { EditorView } from '@codemirror/view';
 import { languageFor } from './languages.js';
 import { t } from './i18n.js';
 import * as drafts from './drafts.js';
+import { settings } from './settings.js';
 
 const element = (id) => document.getElementById(id);
 const maxTabs = 12;
 const maxLoaded = 5;
 const imagePattern = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
+const checkInterval = 30000;
 
 /**
  * Manages the open files; all tabs share one editor view and only recent or unsaved ones keep their state.
@@ -209,7 +211,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         tab.state = tab.state.update({ selection: { anchor } }).state;
         tab.scroll = EditorView.scrollIntoView(anchor, { y: 'center' });
     };
-    const external = async (tab = active, force = false) => {
+    const external = async (tab = active, force = false, passive = false) => {
         const busy = () => tab !== active || document.querySelector('dialog[open]');
 
         if (!tab || tab.image || tab.state === null || tab.saving || tab.checking || busy()) {
@@ -219,16 +221,25 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         tab.checking = true;
 
         try {
-            const { hash } = await request('check', { path: tab.path });
+            const { hash } = await request('check', { path: tab.path }, { passive });
 
             if (hash === tab.hash || (!force && hash === tab.dismissed)) {
+
                 return;
             }
 
+            if (passive && isDirty(tab)) {
+                if (hash !== tab.announced && !busy()) {
+                    tab.announced = hash;
+                    notify(t('external_pending', { path: `/${tab.path}` }), true);
+                }
 
-            const result = await request('open', { path: tab.path, force: tab.forced });
+                return;
+            }
 
-            if (busy()) {
+            const result = await request('open', { path: tab.path, force: tab.forced }, { passive });
+
+            if (busy() || result.hash === tab.hash || (passive && isDirty(tab))) {
                 return;
             }
 
@@ -271,7 +282,9 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
             mark(tab);
             status();
         } catch (error) {
-            notify(error.message, true);
+            if (!passive) {
+                notify(error.message, true);
+            }
         } finally {
             tab.checking = false;
         }
@@ -620,6 +633,11 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
     addEventListener('pagehide', flush);
     addEventListener('focus', () => external());
     document.addEventListener('visibilitychange', () => (document.hidden ? flush() : external()));
+    setInterval(() => {
+        if (settings().autoCheck && !document.hidden) {
+            external(active, false, true);
+        }
+    }, checkInterval);
     blank();
 
     return {

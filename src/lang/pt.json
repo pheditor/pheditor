@@ -2,6 +2,13 @@
     "_name": "Português",
     "_dir": "ltr",
     "language": "Idioma",
+    "settings": "Configurações",
+    "font_size": "Tamanho da fonte do editor",
+    "line_wrap": "Quebrar linhas longas",
+    "auto_check": "Verificar alterações no arquivo ativo a cada 30 segundos",
+
+    "external_pending": "{path} mudou no servidor. Salve para comparar e mesclar.",
+    "move_confirm": "Mover {path} para {folder}?",
     "js_required": "O Pheditor precisa de JavaScript. Ative-o no navegador e recarregue a página.",
     "session_ended": "Sessão expirada",
     "signin_hint": "Entre novamente para continuar. Seus arquivos abertos são mantidos.",
