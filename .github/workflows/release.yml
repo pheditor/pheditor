@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '3.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+
+      - name: Check the version
+        run: grep -qF "const PHEDITOR_VERSION = '${GITHUB_REF_NAME}';" src/index.php
+
+      - name: Test
+        run: php tests/files.php
+
+      - name: Build
+        run: |
+          npm install
+          npm run build
+          php -l dist/pheditor.php
+          cd dist
+          sha256sum pheditor.php > pheditor.php.sha256
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/pheditor.php dist/pheditor.php.sha256 --title "Pheditor $GITHUB_REF_NAME" --generate-notes "${flags[@]}"

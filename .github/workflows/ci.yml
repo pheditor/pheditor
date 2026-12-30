@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [v3, main]
+  pull_request:
+    branches: [v3, main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test
+        run: php tests/files.php
+
+      - name: Build
+        run: |
+          npm install
+          npm run build
+          php -l dist/pheditor.php
+
+      - uses: actions/upload-artifact@v4
+        with:
+
+          name: pheditor-${{ github.sha }}
+          path: dist/pheditor.php
+          retention-days: 14
