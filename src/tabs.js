@@ -6,6 +6,7 @@ import * as drafts from './drafts.js';
 const element = (id) => document.getElementById(id);
 const maxTabs = 12;
 const maxLoaded = 5;
+const imagePattern = /\.(png|jpe?g|gif|webp|bmp|ico)$/i;
 
 /**
  * Manages the open files; all tabs share one editor view and only recent or unsaved ones keep their state.
@@ -124,15 +125,32 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
         const path = active?.path ?? '';
 
         element('path').textContent = `/${path}`;
-        element('language').textContent = active?.forced ? t(active.binary ? 'binary' : 'text') : languageFor(path).name;
-        element('reopen').disabled = element('close').disabled = element('save').disabled = !active;
+        const image = active?.image;
+        const kind = active?.forced ? t(active.binary ? 'binary' : 'text') : languageFor(path).name;
+
+        element('language').textContent = image ? t('image') : kind;
+        element('reopen').disabled = element('close').disabled = !active;
+        element('save').disabled = !active || Boolean(image);
         element('history').disabled = !active || active.forced;
         element('encoding').value = active?.binary ? '' : (active?.encoding ?? 'utf8');
-        element('encoding').disabled = !active || active.binary;
+        element('encoding').disabled = !active || active.binary || Boolean(image);
+        element('editor').hidden = Boolean(image);
+        element('preview').hidden = !image;
+
+        if (image) {
+            element('preview-image').src = image;
+        } else {
+            element('preview-image').removeAttribute('src');
+        }
         onChange(path);
     };
 
     const load = async (path, force = false) => {
+        if (imagePattern.test(path)) {
+            return request('image', { path });
+        }
+
+
         const result = await request('open', { path, force });
 
         if (!result.confirm) {
@@ -160,24 +178,27 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
 
         return pending.get(path);
     };
-    const build = (tab, { content, hash, binary, forced, encoding }) => {
-        const text = binary ? atob(content) : content;
+    const build = (tab, { content, hash, binary = false, forced, encoding, type }) => {
+        tab.image = type ? `data:${type};base64,${content}` : null;
+
+        const raw = binary ? atob(content) : content;
+        const text = type ? '' : raw;
 
         tab.encoding = tab.savedEncoding = encoding ?? 'utf8';
 
         tab.hash = hash;
         tab.binary = binary;
-        tab.forced = forced;
+        tab.forced = forced || Boolean(type);
         tab.eol = !binary && text.includes('\r\n') ? '\r\n' : '\n';
 
-        tab.state = createState(text, tab.path, { plain: forced, binary });
+        tab.state = createState(text, type ? '' : tab.path, { plain: tab.forced, binary });
         tab.saved = tab.state.doc;
         tab.scroll = null;
     };
 
     const unload = (tab) => {
         tab.position = tab.state.selection.main.head;
-        tab.state = tab.saved = tab.scroll = null;
+        tab.state = tab.saved = tab.scroll = tab.image = null;
     };
 
     const restore = (tab, result, position) => {
@@ -191,7 +212,7 @@ export function setupTabs({ view, createState, display, request, notify, ask, co
     const external = async (tab = active, force = false) => {
         const busy = () => tab !== active || document.querySelector('dialog[open]');
 
-        if (!tab || tab.state === null || tab.saving || tab.checking || busy()) {
+        if (!tab || tab.image || tab.state === null || tab.saving || tab.checking || busy()) {
             return;
         }
 

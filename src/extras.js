@@ -82,6 +82,19 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
 
         onChanged(move);
     };
+    const changeMode = async () => {
+        const { path } = selected();
+        const { mode } = await request('mode', { path });
+        const value = await ask({ title: t('permissions'), accept: t('change'), message: `/${path}`, value: mode });
+
+        if (!value || value === mode) {
+            return;
+
+        }
+
+        await request('chmod', { path, mode: value });
+        notify(t('permissions_changed'));
+    };
 
     const showTrash = async () => {
         const { entries } = await request('trash', {});
@@ -172,6 +185,7 @@ export function setupExtras({ request, notify, ask, tabs, selected, onChanged })
     element('download').addEventListener('click', guard(download));
     element('move').addEventListener('click', guard(() => transfer('move')));
     element('copy').addEventListener('click', guard(() => transfer('copy')));
+    element('chmod').addEventListener('click', guard(changeMode));
     element('trash').addEventListener('click', guard(showTrash));
     element('activity').addEventListener('click', guard(showActivity));
     element('two-factor').addEventListener('click', guard(showTwoFactor));

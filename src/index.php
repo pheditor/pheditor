@@ -214,18 +214,79 @@ function redirectToSelf(): never
 /**
  * Starts a fresh authenticated session bound to the current password and second factor.
  */
-function logIn(string $credential): never
+function startSession(string $credential, ?string $token = null): void
 {
     session_regenerate_id(true);
     $_SESSION = [
-
         'auth' => hash('sha256', $credential),
         'agent' => hash('sha256', $_SERVER['HTTP_USER_AGENT'] ?? ''),
         'since' => time(),
         'seen' => time(),
-        'token' => bin2hex(random_bytes(32)),
+        'token' => $token ?? bin2hex(random_bytes(32)),
     ];
+}
+
+/**
+ * Signs in from the login page.
+ */
+function logIn(string $credential): never
+{
+    startSession($credential);
     redirectToSelf();
+}
+
+/**
+ * Counts an attempt against the limits of the address and of all addresses.
+ */
+function allowSignIn(string $attemptsFile): bool
+{
+    return allowLoginAttempt($attemptsFile)
+
+        && allowLoginAttempt(sys_get_temp_dir() . '/pheditor-total-' . hash('sha256', __FILE__), PHEDITOR_MAX_TOTAL_ATTEMPTS);
+}
+
+/**
+ * Returns the session credential when the password and second factor are correct.
+ */
+function verifyCredentials(string $configFile, array $config, mixed $password, mixed $code): ?string
+{
+    $hash = $config['PHEDITOR_PASSWORD_HASH'] ?? '';
+    $secret = $config['PHEDITOR_TOTP_SECRET'] ?? '';
+
+    if ($hash === '' || !is_string($password) || !password_verify($password, $hash)) {
+        return null;
+    }
+
+    return $secret === '' || checkSecondFactor($configFile, $config, is_string($code) ? $code : '') ? $hash . $secret : null;
+}
+
+/**
+ * Signs in again from the editor, keeping the token of a session that another tab already renewed.
+ *
+ * @return array<string, string>
+ */
+function renewSession(string $configFile, array $config, string $data, string $ip, array $input, bool $authenticated): array
+{
+    $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
+
+    if (!allowSignIn($attemptsFile)) {
+        return ['error' => t('too_many_attempts')];
+    }
+
+    $credential = verifyCredentials($configFile, $config, $input['password'] ?? null, $input['code'] ?? null);
+
+
+    if ($credential === null) {
+        logActivity($data, 'login-failed', $ip);
+
+        return ['error' => t(($config['PHEDITOR_TOTP_SECRET'] ?? '') === '' ? 'password_wrong' : 'password_or_code_wrong')];
+    }
+
+    unlink($attemptsFile);
+    logActivity($data, 'login', $ip);
+    startSession($credential, $authenticated ? $_SESSION['token'] : null);
+
+    return ['token' => $_SESSION['token']];
 }
 
 /**
@@ -458,12 +519,22 @@ if ($passwordHash === '' && $setupCode === '') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json')) {
     header('Content-Type: application/json');
 
-    if (!$authenticated || !hash_equals($_SESSION['token'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
-        http_response_code(401);
-        exit(json_encode(['error' => t('session_expired')]));
+    $input = json_decode((string) file_get_contents('php://input'), true);
+
+    if (is_array($input) && ($input['action'] ?? '') === 'login') {
+        $result = renewSession($configFile, $config, $data, $ip, $input, $authenticated);
+
+        if (isset($result['error'])) {
+            http_response_code(401);
+        }
+
+        exit(json_encode($result));
     }
 
-    $input = json_decode((string) file_get_contents('php://input'), true);
+    if (!$authenticated || !hash_equals($_SESSION['token'], $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+        http_response_code(401);
+        exit(json_encode(['error' => t('session_expired'), 'expired' => true, 'totp' => ($config['PHEDITOR_TOTP_SECRET'] ?? '') !== '']));
+    }
 
     if (is_array($input) && in_array($input['action'] ?? '', ['password', '2fa'], true)) {
         $attemptsFile = sys_get_temp_dir() . '/pheditor-' . hash('sha256', __FILE__ . $ip);
@@ -524,20 +595,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectToSelf();
     } elseif (!in_array($action, ['login', 'setup'], true)) {
         $error = t('unknown_action');
-    } elseif (!allowLoginAttempt($attemptsFile) || !allowLoginAttempt(sys_get_temp_dir() . '/pheditor-total-' . hash('sha256', __FILE__), PHEDITOR_MAX_TOTAL_ATTEMPTS)) {
+    } elseif (!allowSignIn($attemptsFile)) {
         $error = t('too_many_attempts');
     } elseif ($action === 'login' && $passwordHash !== '') {
-        $secret = $config['PHEDITOR_TOTP_SECRET'] ?? '';
-        $code = is_string($_POST['code'] ?? null) ? $_POST['code'] : '';
+        $credential = verifyCredentials($configFile, $config, $password, $_POST['code'] ?? null);
 
-        if (password_verify($password, $passwordHash) && ($secret === '' || checkSecondFactor($configFile, $config, $code))) {
+        if ($credential !== null) {
             unlink($attemptsFile);
             logActivity($data, 'login', $ip);
-            logIn($passwordHash . $secret);
+            logIn($credential);
         }
 
         logActivity($data, 'login-failed', $ip);
-        $error = t($secret === '' ? 'password_wrong' : 'password_or_code_wrong');
+        $error = t(($config['PHEDITOR_TOTP_SECRET'] ?? '') === '' ? 'password_wrong' : 'password_or_code_wrong');
     } elseif ($action === 'setup' && $passwordHash === '' && $setupCode !== '') {
         $code = $_POST['code'] ?? '';
 
@@ -620,6 +690,7 @@ unset($_SESSION['error']);
         <button type="button" id="download" class="extra" popovertarget="context-menu" popovertargetaction="hide"><?= e('download') ?></button>
         <button type="button" id="move" class="extra" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('movefile') ?>><?= e('move') ?></button>
         <button type="button" id="copy" class="extra" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('newfile') ?>><?= e('copy') ?></button>
+        <button type="button" id="chmod" class="extra" data-not="root" popovertarget="context-menu" popovertargetaction="hide" <?= $hidden('chmod') ?>><?= e('permissions') ?></button>
         <button type="button" id="context-more" data-not="file root"><?= e('more') ?> <span>▾</span></button>
         <hr data-not="root">
 
@@ -666,6 +737,7 @@ unset($_SESSION['error']);
         <div class="content">
             <div class="tabs" id="tabs" role="tablist" aria-label="<?= e('open_files') ?>" dir="ltr"></div>
             <div id="editor" dir="ltr"></div>
+            <div id="preview" dir="ltr" hidden><img id="preview-image" alt=""></div>
             <section class="terminal" id="terminal" aria-label="<?= e('terminal') ?>" dir="ltr" hidden>
                 <pre id="terminal-output" role="log"></pre>
                 <label class="prompt">
@@ -825,6 +897,20 @@ unset($_SESSION['error']);
             <div class="dialog-actions">
                 <button type="button" data-close><?= e('close') ?></button>
                 <button type="submit" class="primary" id="tfa-submit"></button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="signin-dialog" aria-labelledby="signin-title">
+        <h2 id="signin-title"><?= e('session_ended') ?></h2>
+        <p><?= e('signin_hint') ?></p>
+        <form>
+            <input type="password" name="password" placeholder="<?= e('password') ?>" aria-label="<?= e('password') ?>" autocomplete="current-password" required>
+            <input type="text" name="code" placeholder="<?= e('totp_code') ?>" aria-label="<?= e('totp_code') ?>" autocomplete="one-time-code" required>
+            <p class="danger" id="signin-error" role="alert"></p>
+            <div class="dialog-actions">
+                <button type="button" data-close><?= e('cancel') ?></button>
+                <button type="submit" class="primary"><?= e('login') ?></button>
+
             </div>
         </form>
     </dialog>

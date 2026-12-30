@@ -4,10 +4,10 @@ const element = (id) => document.getElementById(id);
 /**
  * Connects the upload dialog and file dropping.
  *
- * @param {{token: string, notify: Function, targetFolder: () => string, onUploaded: (path: string) => void}} options
+ * @param {{session: {token: () => string, renew: Function}, notify: Function, targetFolder: () => string, onUploaded: (path: string) => void}} options
  * @returns {() => void} Opens the dialog for the selected folder.
  */
-export function setupUpload({ token, notify, targetFolder, onUploaded }) {
+export function setupUpload({ session, notify, targetFolder, onUploaded }) {
     const dialog = element('upload-dialog');
     const input = element('upload-input');
     const maxBytes = Number(dialog.dataset.maxBytes);
@@ -83,7 +83,7 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
         xhr = new XMLHttpRequest();
         xhr.open('POST', location.pathname);
         xhr.setRequestHeader('Content-Type', 'application/json');
-        xhr.setRequestHeader('X-CSRF-Token', token);
+        xhr.setRequestHeader('X-CSRF-Token', session.token());
         xhr.responseType = 'json';
 
         xhr.upload.onprogress = ({ loaded, total, lengthComputable }) => {
@@ -94,7 +94,14 @@ export function setupUpload({ token, notify, targetFolder, onUploaded }) {
             }
         };
         xhr.onload = () => {
-            if (xhr.status === 200 && xhr.response && !xhr.response.error) {
+            if (xhr.status === 401 && xhr.response?.expired) {
+                const { error, totp } = xhr.response;
+
+                session.renew(totp).then(
+                    () => send(item, content).then(resolve, reject),
+                    () => reject(new Error(error)),
+                );
+            } else if (xhr.status === 200 && xhr.response && !xhr.response.error) {
                 resolve();
             } else {
                 reject(new Error(xhr.response?.error ?? t('unexpected_response')));

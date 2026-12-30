@@ -5,7 +5,7 @@ declare(strict_types=1);
 const PHEDITOR_EXTENSIONS = ['txt', 'php', 'htm', 'html', 'js', 'css', 'md', 'xml', 'json', 'yml', 'yaml', 'sql', 'py', 'ts', 'sh', 'svg'];
 const PHEDITOR_MAX_FILE_BYTES = 2097152;
 const PHEDITOR_MAX_FORCED_BYTES = 10485760;
-const PHEDITOR_PERMISSIONS = ['newfile', 'newdir', 'editfile', 'deletefile', 'deletedir', 'renamefile', 'renamedir', 'changepassword', 'uploadfile', 'terminal', 'movefile'];
+const PHEDITOR_PERMISSIONS = ['newfile', 'newdir', 'editfile', 'deletefile', 'deletedir', 'renamefile', 'renamedir', 'changepassword', 'uploadfile', 'terminal', 'movefile', 'chmod'];
 const PHEDITOR_NAME_PATTERN = '#^(?!\.|pheditor-data$|pheditor\.env\.php$)[^/\\\\\x00-\x1F]+$#iu';
 const PHEDITOR_SEARCH_MAX_FILES = 5000;
 const PHEDITOR_SEARCH_MAX_FOLDERS = 2000;
@@ -14,6 +14,7 @@ const PHEDITOR_SEARCH_MAX_SECONDS = 10;
 const PHEDITOR_SEARCH_MAX_QUERY = 1000;
 const PHEDITOR_TRASH_MAX = 100;
 const PHEDITOR_DOWNLOAD_MAX_BYTES = 20971520;
+const PHEDITOR_IMAGE_TYPES = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'gif' => 'image/gif', 'webp' => 'image/webp', 'bmp' => 'image/bmp', 'ico' => 'image/x-icon'];
 
 /**
  * Tells whether a path is the base itself or lies inside it, ignoring letter case.
@@ -90,7 +91,7 @@ function listDirectory(array $settings, string $relative): array
         $child = ltrim("{$relative}/{$name}", '/');
         $path = resolvePath($settings, $child);
 
-        if ($path === null || (!is_dir($path) && !isEditable($path))) {
+        if ($path === null || (!is_dir($path) && !isEditable($path) && imageType($path) === null)) {
             continue;
         }
 
@@ -156,6 +157,31 @@ function editablePath(array $settings, string $relative): string
     }
 
     return $path;
+}
+/**
+ * Returns the media type of a previewable image, or null for other files.
+ */
+function imageType(string $name): ?string
+{
+    return PHEDITOR_IMAGE_TYPES[strtolower(pathinfo($name, PATHINFO_EXTENSION))] ?? null;
+}
+
+/**
+ * Reads an image for the preview.
+
+ *
+ * @return array{content: string, type: string}
+ */
+function readImage(array $settings, string $relative): array
+{
+    $path = resolvePath($settings, $relative);
+    $type = $path === null || !is_file($path) ? null : imageType($path);
+
+    if ($type === null || filesize($path) > PHEDITOR_MAX_FORCED_BYTES) {
+        throw new RuntimeException(t('file_not_editable'));
+    }
+
+    return ['content' => base64_encode((string) file_get_contents($path)), 'type' => $type];
 }
 
 /**
@@ -1101,6 +1127,39 @@ function changeEntry(array $settings, string $action, string $relative, array $i
 
     return ['done' => true];
 }
+/**
+ * Returns the permission bits of a file or folder, changing them first when a mode is given.
+ *
+ * @return array{mode: string}
+ */
+function entryMode(array $settings, string $relative, mixed $mode = null): array
+{
+    requirePermission($settings, 'chmod');
+
+    $path = resolvePath($settings, $relative);
+
+    if ($path === null || $path === $settings['root'] || is_link($settings['root'] . '/' . $relative)
+        || (!is_dir($path) && !isEditable($path)) || containsProtected($settings, $path)) {
+        throw new RuntimeException(t('cannot_change'));
+    }
+
+
+    if ($mode !== null) {
+        $required = is_dir($path) ? 0700 : 0600;
+
+        if (!is_string($mode) || preg_match('/^0?[0-7]{3}$/D', $mode) !== 1 || (octdec($mode) & $required) !== $required) {
+            throw new RuntimeException(t('invalid_mode'));
+        }
+
+        if (!@chmod($path, octdec($mode) | (fileperms($path) & 07000))) {
+            throw new RuntimeException(t('operation_failed'));
+        }
+
+        clearstatcache(true, $path);
+    }
+
+    return ['mode' => sprintf('%03o', fileperms($path) & 0777)];
+}
 
 /**
  * Tells whether a protected file or the data folder lies inside a folder.
@@ -1326,7 +1385,7 @@ function downloadEntry(array $settings, string $relative): array
         return ['name' => "{$name}.zip", 'content' => base64_encode(zipFolder($settings, trim($relative, '/')))];
     }
 
-    if (!isEditable($path) || filesize($path) > PHEDITOR_DOWNLOAD_MAX_BYTES) {
+    if ((!isEditable($path) && imageType($path) === null) || filesize($path) > PHEDITOR_DOWNLOAD_MAX_BYTES) {
         throw new RuntimeException(t('cannot_download'));
     }
 
@@ -1430,8 +1489,8 @@ function handleFileRequest(array $settings, array $input): array
     $result = runFileAction($settings, $input);
     $action = $input['action'] ?? '';
 
-    if (in_array($action, ['save', 'replace', 'create', 'mkdir', 'upload', 'extract', 'rename', 'delete', 'move', 'copy', 'download', 'restore', 'purge', 'terminal'], true)) {
-        $parts = array_filter([$input['path'] ?? null, $input['name'] ?? null, $input['target'] ?? null, $input['command'] ?? null, $result['path'] ?? null], 'is_string');
+    if (in_array($action, ['save', 'replace', 'create', 'mkdir', 'upload', 'extract', 'rename', 'delete', 'move', 'copy', 'download', 'restore', 'purge', 'terminal', 'chmod'], true)) {
+        $parts = array_filter([$input['path'] ?? null, $input['name'] ?? null, $input['target'] ?? null, $input['command'] ?? null, $input['mode'] ?? null, $result['path'] ?? null], 'is_string');
         logActivity($settings['data'], $action, $settings['ip'] ?? '', implode(' | ', array_filter($parts, fn (string $part): bool => $part !== '')));
     }
 
@@ -1500,6 +1559,12 @@ function runFileAction(array $settings, array $input): array
     }
     if ($action === 'open') {
         return openEditableFile($settings, $path, !empty($input['force']));
+    }
+    if ($action === 'image') {
+        return readImage($settings, $path);
+    }
+    if ($action === 'mode' || $action === 'chmod') {
+        return entryMode($settings, $path, $action === 'chmod' ? ($input['mode'] ?? '') : null);
     }
 
     $force = $action === 'check' || ($action === 'save' && !empty($input['force']));

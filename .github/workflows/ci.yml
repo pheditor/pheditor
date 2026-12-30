@@ -27,6 +27,7 @@ jobs:
           npm install
           npm run build
           php -l dist/pheditor.php
+          php tests/http.php
 
       - uses: actions/upload-artifact@v4
         with:

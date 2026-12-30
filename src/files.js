@@ -9,6 +9,7 @@ import { setupExtras } from './extras.js';
 import { t } from './i18n.js';
 import { setupCompare } from './compare.js';
 import * as drafts from './drafts.js';
+import { setupSignIn } from './signin.js';
 
 const element = (id) => document.getElementById(id);
 
@@ -19,7 +20,7 @@ const element = (id) => document.getElementById(id);
  * @returns {Object<string, Function>} The commands used by the keyboard shortcuts.
  */
 export function startFiles({ view, createState, display, extensions, onOpen }) {
-    const { token } = document.querySelector('.workspace').dataset;
+    const session = setupSignIn();
     let selected = { path: '', folder: true };
     const expanded = new Set();
     let leaving = false;
@@ -37,14 +38,23 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     const request = async (action, data) => {
         const response = await fetch(location.pathname, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.token() },
             body: JSON.stringify({ action, ...data }),
         });
         const result = await response.json().catch(() => ({ error: t('unexpected_response') }));
 
+        if (response.status === 401 && result.expired) {
+            await session.renew(result.totp).catch(() => {
+                throw new Error(result.error);
+            });
+
+            return request(action, data);
+        }
+
         if (!response.ok || result.error) {
             throw new Error(result.error);
         }
+
 
         return result;
     };
@@ -345,7 +355,7 @@ export function startFiles({ view, createState, display, extensions, onOpen }) {
     });
 
     const openUpload = setupUpload({
-        token,
+        session,
         notify,
         targetFolder: () => (selected.folder ? selected.path : parentOf(selected.path)),
         onUploaded: (path) => {
